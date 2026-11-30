@@ -160,7 +160,18 @@ bun run dev:plugins
 - **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀。
 - **速度**：先用 480p + Turbo 試構圖，滿意再用 768p 出片。
 
-## 六、後續可擴充（尚未實作）
+## 六、疑難排解
+
+| 症狀 | 處理 |
+| --- | --- |
+| 語言模型回 `No API key for provider` | API 金鑰填任意非空字串，例如 `ollama` |
+| 執行 `bun run dev` 後 5173 打不開 | 改用 `localStack\start.ps1`（原因見第一節） |
+| 頁面一直停在 Toonflow 載入動畫、主控台有 `504 (Outdated Optimize Dep)` | 關掉 Web 視窗，刪除 `apps\web\node_modules\.vite` 後重開；第一次進入首頁與畫布各會自動重新整理一次 |
+| 按「選擇工作目錄」沒反應 | 本機開發模式會在桌面跳出 Windows 資料夾視窗，可能被其他視窗蓋住 |
+| 影片失敗訊息含「無法連線到 127.0.0.1:8188」 | ComfyUI 沒開，執行 `start.ps1` 或 `run_nvidia_gpu.bat` |
+| 想看 ComfyUI 實際收到的工作流 | 開 <http://127.0.0.1:8188>，佇列／歷史紀錄裡可以載入每次 Toonflow 送出的任務 |
+
+## 七、後續可擴充（尚未實作）
 
 - **字幕**：Toonflow 已內建本機 Whisper（`apps/server/src/utils/localModel/audio/whisper.ts`）與字幕預覽，可直接從 H3 影片的對白產生字幕。
 - **配音／音樂**：可再寫一個音訊供應商，接 ComfyUI 的音訊模型（例如 ACE-Step）或本機 TTS。
