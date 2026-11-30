@@ -113,7 +113,13 @@ Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -F
 
 ## 四、合併上游更新
 
-本專案在 `local` 分支，`origin` 指向官方倉庫。所有本機改動都只在 `localStack/`，與上游檔案不重疊，合併不會衝突：
+本專案在 `local` 分支，`origin` 指向官方倉庫。所有本機改動都只在 `localStack/`，與上游檔案不重疊，合併不會衝突。
+
+開發模式啟動時會重新產生 `apps/server/src/router.ts` 和 `apps/web/src/types/components.d.ts`（通常只有換行差異）。合併前先把它們還原，否則 git 會拒絕合併：
+
+```powershell
+git checkout -- apps/server/src/router.ts apps/web/src/types/components.d.ts
+```
 
 ```powershell
 git fetch origin

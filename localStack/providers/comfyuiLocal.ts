@@ -71,8 +71,8 @@ function getSize(resolution: string, ratio: string) {
   if (!shortEdge) throw new Error(`不支援的解析度：${resolution}，可用 480p 或 768p`);
   if (!ratios.includes(ratio)) throw new Error(`不支援的比例：${ratio}`);
   const [w, h] = ratio.split(":").map(Number) as [number, number];
-  const maxLong = Math.round(1344 * shortEdge / 768 / 32) * 32;
-  const long = Math.min(maxLong, Math.round(shortEdge * Math.max(w, h) / Math.min(w, h) / 32) * 32);
+  // 768p 16:9 算出 1376，超過 H3 畫布上限，夾回官方的 1344x768；480p 16:9 為 864x480。
+  const long = Math.min(1344, Math.round(shortEdge * Math.max(w, h) / Math.min(w, h) / 32) * 32);
   return w >= h ? { width: long, height: shortEdge } : { width: shortEdge, height: long };
 }
 
