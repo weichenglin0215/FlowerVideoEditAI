@@ -1,4 +1,4 @@
-# 一鍵啟動本機版 Toonflow：ComfyUI + Toonflow Server + Toonflow Web，各開一個視窗。
+﻿# 一鍵啟動本機版 Toonflow：ComfyUI + Toonflow Server + Toonflow Web，各開一個視窗。
 # 用法（在 Toonflow-app 資料夾）： powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 # 不需要 ComfyUI 時加 -NoComfy。
 param(

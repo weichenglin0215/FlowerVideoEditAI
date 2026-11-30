@@ -225,17 +225,25 @@ async function cancelPrompt(ctx: Context, comfyUrl: string, promptId: string) {
   await rawFetch(`${comfyUrl}/interrupt`, init({ prompt_id: promptId })).catch(() => undefined);
 }
 
-async function freeComfyIfIdle(ctx: Context, comfyUrl: string) {
+async function freeComfyIfIdle(ctx: Context, comfyUrl: string, promptId: string) {
   if (ctx.config.freeAfter === false) return;
   const rawFetch = ctx.queryFetch ?? ctx.tool.fetch;
   try {
-    const queue = await (await rawFetch(`${comfyUrl}/queue`, { signal: AbortSignal.timeout(5000) })).json() as { queue_running?: unknown[]; queue_pending?: unknown[] };
-    // ACT: 還有其他任務排隊時不卸載，避免每支影片都重新載入 20 GB 的模型。
-    if (queue.queue_running?.length || queue.queue_pending?.length) return;
-    await rawFetch(`${comfyUrl}/free`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unload_models: true, free_memory: true }), signal: AbortSignal.timeout(5000),
-    });
+    // 剛取消的任務要約 0.3 秒才會真正停下；佇列只剩它時稍等，最多 10 秒。
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const queue = await (await rawFetch(`${comfyUrl}/queue`, { signal: AbortSignal.timeout(5000) })).json() as { queue_running?: unknown[][]; queue_pending?: unknown[][] };
+      const busy = [...queue.queue_running ?? [], ...queue.queue_pending ?? []];
+      if (!busy.length) {
+        await rawFetch(`${comfyUrl}/free`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ unload_models: true, free_memory: true }), signal: AbortSignal.timeout(5000),
+        });
+        return;
+      }
+      // ACT: 還有其他任務排隊時不卸載，避免每支影片都重新載入 20 GB 的模型。
+      if (busy.some(item => item?.[1] !== promptId)) return;
+      await wait(1000);
+    }
   } catch { /* 釋放顯存失敗不影響已完成的影片 */ }
 }
 
@@ -279,7 +287,7 @@ async function waitForVideo(ctx: Context, comfyUrl: string, task: TaskData): Pro
     if (signal?.aborted) await cancelPrompt(ctx, comfyUrl, task.promptId);
     throw error;
   } finally {
-    await freeComfyIfIdle(ctx, comfyUrl);
+    await freeComfyIfIdle(ctx, comfyUrl, task.promptId);
   }
 }
 
