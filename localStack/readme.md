@@ -5,16 +5,24 @@
 | 環節 | 本機方案 | 狀態 |
 | --- | --- | --- |
 | 文字／劇本 | Ollama `qwen3.8:27b`（OpenAI 相容介面） | 可用 |
-| 影片（含同步音訊） | ComfyUI + MiniMax-H3（`providers/comfyuiLocal.ts`） | 見下方「驗證紀錄」 |
-| 字幕、音樂、3D | 尚未接入，見最後一節 | 規劃中 |
+| 影片（含同步音訊） | ComfyUI + MiniMax-H3（`providers/comfyuiLocal.ts`） | 可用，見「驗證紀錄」 |
+| 字幕 | Toonflow 內建本機 Whisper 產生時間碼 → `qwen3.8:27b` 依劇本校正（`skills/localSubtitles`）→ 燒進畫面 | 可用，見第三節「字幕」 |
+| 配音 | Qwen3-TTS（獨立 Python 環境，`tts/qwenTtsServer.py` + `providers/qwenTtsLocal.ts`）：預設音色、聲音設計、複製聲音 | 可用，見第三節「配音與配樂」 |
+| 音樂 | ComfyUI + ACE-Step 1.5 Turbo、MiniMax Music3（`providers/comfyuiLocal.ts`） | 可用，見第三節「配音與配樂」 |
+| 3D | 尚未接入，見最後一節 | 規劃中 |
 
 ## 目錄
 
 ```text
 localStack/
-  readme.md                 # 本文件
-  start.ps1                 # 一鍵啟動 ComfyUI + Toonflow
-  providers/comfyuiLocal.ts # Toonflow 媒體供應商：本機 ComfyUI 跑 MiniMax-H3
+  readme.md                         # 本文件
+  start.ps1                         # 一鍵啟動 ComfyUI、配音服務、Toonflow
+  providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
+  providers/qwenTtsLocal.ts         # Toonflow 媒體供應商：呼叫本機 Qwen3-TTS 配音服務
+  tts/qwenTtsServer.py              # Qwen3-TTS 本機服務（127.0.0.1:8190）
+  tts/setup.ps1                     # 安裝配音服務的獨立 Python 環境與模型
+  skills/localSubtitles/SKILL.md    # Toonflow Agent 技能：H3 對白提示詞寫法、依劇本校正字幕
+  skills/localAudio/SKILL.md        # Toonflow Agent 技能：配音與配樂的模型選擇、寫法、合進影片
 ```
 
 ## 一、每天啟動
@@ -25,7 +33,7 @@ localStack/
 powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 ```
 
-它會開三個視窗（ComfyUI、Toonflow Server、Toonflow Web），並打開 <http://localhost:5173>。關掉那三個視窗就是關閉。
+它會開四個視窗（ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web），並打開 <http://localhost:5173>。關掉那些視窗就是關閉。配音服務只在裝過（第二節第 8 步）時才會啟動；不需要時加 `-NoTts`，不需要 ComfyUI 時加 `-NoComfy`。
 
 > 為什麼不用官方的 `bun run dev`？它用 `--filter` 依相依順序執行，web 相依 server，而 server 的 dev 永遠不會結束，所以 web 永遠不會啟動。`start.ps1` 把兩者分開啟動。
 
@@ -64,6 +72,41 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
    | `loras` | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | 2.0 GB |
 
    授權：MiniMax H3 Community License，個人非商業使用沒問題；商用需另外向 Comfy 申請。
+
+5. 本機 Whisper（字幕用）：Toonflow 設定 → 本地模型，安裝「離線語音轉字幕」（`ggml-base-q5_1.bin`，60 MB）與「離線字幕運行庫」（whisper.cpp，3.8 MB）。檔案放在 `data/model/`，安裝時會驗 SHA-256。
+
+6. Agent 技能（字幕、H3 對白寫法、配音配樂）：
+
+   ```powershell
+   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio data\skills\ -Recurse -Force
+   ```
+
+   複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」，預設啟用。
+
+7. 音樂模型（ComfyUI 0.46 內建節點，放在 `D:\ComfyUI_windows_portable_Video\ComfyUI\models\`）：
+
+   | 模型 | 子資料夾 | 檔名 | 大小 | 來源 |
+   | --- | --- | --- | --- | --- |
+   | ACE-Step 1.5 Turbo | `diffusion_models` | `acestep_v1.5_turbo.safetensors` | 4.79 GB | HuggingFace `Comfy-Org/ACE-Step-1.5` 的 `split_files/` |
+   | | `text_encoders` | `qwen_0.6b_ace15.safetensors`、`qwen_1.7b_ace15.safetensors` | 1.19 + 3.71 GB | 同上 |
+   | | `vae` | `ace_1.5_vae.safetensors` | 0.34 GB | 同上 |
+   | MiniMax Music3 | `diffusion_models` | `minimax_music3_dit_int8_convrot.safetensors` | 2.5 GB | HuggingFace `Comfy-Org/MiniMax-Music-3` |
+   | | `text_encoders` | `minimax_music3_text_encoder_pruned_int8_convrot.safetensors` | 9.2 GB | 同上 |
+   | | `vae` | `minimax_music3_dav.safetensors` | 0.22 GB | 同上 |
+
+8. 配音服務（Qwen3-TTS，Apache 2.0）。它要求 transformers 4.57.3，和 ComfyUI 的 5.0 衝突，所以裝在 `data\localStack\qwenTts\` 的獨立環境，不動 ComfyUI。需要先有 [uv](https://docs.astral.sh/uv/)：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File localStack\tts\setup.ps1
+   ```
+
+   會下載 PyTorch CUDA 版（約 3 GB）、qwen-tts 套件，以及 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`、`-Base`、`-VoiceDesign` 三個模型（各約 4.5 GB）。可重複執行，已下載的會略過。
+
+9. 供應商檔案同步到 Toonflow（第一次或修改後）：
+
+   ```powershell
+   Copy-Item localStack\providers\comfyuiLocal.ts, localStack\providers\qwenTtsLocal.ts data\providers\ -Force
+   ```
 
 ## 三、Toonflow 內的設定（已完成，存在 `data/settings.json`）
 
@@ -108,25 +151,96 @@ Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -F
 1. 送出影片前，呼叫 Ollama `/api/ps` 找出已載入的模型，用 `keep_alive: 0` 卸載。
 2. 影片完成後，如果 ComfyUI 佇列已經清空，就呼叫 `/free` 卸載 H3（佇列還有其他影片時不卸載，避免每支都重載 20 GB）。
 3. 下次 Agent 用 Ollama 時會自動重新載入（約 15–20 秒）。
+4. 音樂與配音也一樣：生成前先卸載 Ollama；ComfyUI 完成後釋放音樂模型；配音服務的模型閒置 2 分鐘後自動卸載（`qwenTtsServer.py --idle` 可調）。
 
 在 Toonflow 取消影片生成時，供應商只會取消自己的那個 ComfyUI 任務（依 `prompt_id`），不會中斷 ComfyUI 裡其他人的工作。
 
-## 四、合併上游更新
+### H3 的對白寫法（字幕的前提）
 
-本專案在 `local` 分支，`origin` 指向官方倉庫。所有本機改動都只在 `localStack/`，與上游檔案不重疊，合併不會衝突。
+H3 只認官方的英文提示詞結構，台詞要寫成 `<d>[Chinese] 台詞原文</d>`：
 
-開發模式啟動時會重新產生 `apps/server/src/router.ts` 和 `apps/web/src/types/components.d.ts`（通常只有換行差異）。合併前先把它們還原，否則 git 會拒絕合併：
+```text
+integrated_multimodal_description: [Shot 1] Live-action, cinematic, ... A young woman with a soft, low voice (S1) says softly: <d>[Chinese] ……不署名，也懂得送花的人，很少。</d> ...
+
+overall_soundscape: Steady rain patters against the shop window ...
+
+non_diegetic_music: A gentle, sparse piano melody plays softly in the background.
+```
+
+實測同一句台詞：用中文敘述加「」時，H3 幾乎沒念出來；改成 `<d>` 格式就完整念出，也不會被畫成畫面字幕。英文雙引號 `"…"` 在 H3 裡代表畫面上看得到的字（招牌等），台詞不要放進去。`localSubtitles` 技能已經教 Agent 這樣寫，請 Agent「替鏡頭 N 寫本機 MiniMax-H3 提示詞」即可。
+
+### 字幕：本機 Whisper + Agent 校正
+
+全部在畫布上完成，不經過任何雲端服務：
+
+1. 點選影片節點 → 工具列「擷取聲音」→ 得到音訊節點。
+2. 點選音訊節點 → 工具列「更多」→「人聲與字幕」→「將語音轉為字幕」→「中文」→ 產生「對白字幕」節點（SRT，有時間碼）。
+   - 不要用工具列上的「語音轉文字」：那是瀏覽器的語音辨識，可能送到雲端，也不產生時間碼。
+3. 對 Agent 說「請依劇本校正畫布上的「對白字幕」」。Agent 會讀 `劇本.md`，只改同音錯字、轉繁體、補標點，刪掉雜訊段落，時間碼不動，直接寫回節點。
+   - Agent 的推理檔位不要選「關閉」。實測不思考時，qwen3.8 會替沒有對白的片段硬塞一句劇本台詞；開啟思考後就會正確刪除。
+4. 點選影片節點 → 工具列「更多」→「字幕」→「加入字幕」→「畫布素材」→ 選「對白字幕.srt」→「加入字幕」→ 產生燒好字幕的新影片節點。
+
+為什麼不直接用更大的 Whisper？實測 `large-v3-turbo`（574 MB）在 H3 的對白和 Windows 合成語音上，錯字跟內建 base 一樣都是同音字，速度慢 9 倍，加了繁體提示也還是輸出簡體。錯字交給知道劇本的 qwen3.8 校正最準，所以沒有接入。下載的檔案在 `data/localStack/whisper/`，用不到可以整個資料夾刪掉。
+
+### 配音與配樂
+
+都在畫布上的「音訊生成」節點選模型，文字框與「模型設定」欄位的用法：
+
+| 模型 | 文字框 | 模型設定 |
+| --- | --- | --- |
+| Qwen3-TTS 預設音色 | 要念的文字 | 音色（9 種，中文 5 種）、語氣指示（例如「用溫柔而遲疑的語氣說」） |
+| Qwen3-TTS 聲音設計 | 要念的文字 | 聲音描述（例如「三十多歲的女性，聲音低沉沙啞，說話慢」） |
+| Qwen3-TTS 複製聲音 | 要念的文字 | 先把一個 3–10 秒的人聲音訊節點連到生成節點；「參考音訊的逐字稿」填那段話 |
+| ACE-Step 1.5 Turbo 音樂 | 英文曲風標籤，例如 `cinematic piano, soft strings, melancholic, slow tempo, instrumental` | 長度、歌詞（留空為純音樂）、BPM、調性、種子 |
+| MiniMax Music3 音樂 | 英文三段描述：`Global Metadata:` → `Vocal Details:` → `Arrangement:` | 長度、歌詞、種子 |
+
+- 配音輸出 WAV（24 kHz）或 MP3；音樂選 MP3 輸出 MP3，選 WAV 會輸出無損 FLAC（ComfyUI 沒有 WAV 存檔節點）。
+- 文字框只放要念的字。「（輕聲）」這類括號也會被念出來，語氣請寫在「語氣指示」。
+- 想讓配音和 H3 影片裡的角色同一個聲音：影片節點「擷取聲音」→ 用該音訊節點當「複製聲音」的參考，逐字稿填校正後的對白字幕。
+- 合進影片：影片節點「更多」→「聲音」→「加入配音或配樂」。配樂選「與原聲混合」＋「正常音量」（H3 原聲約 −10 LUFS，生成的配樂常在 −20～−28 LUFS，「輕聲配樂」25% 會幾乎聽不到；仍太小聲就在「微調參數」調到 150–200%）；配音要取代 H3 原聲選「取代原聲」。多個鏡頭先「更多」→「剪輯」→「拼接影片」，最後再加配樂。字幕要在拼接前逐鏡頭加（字幕時間以單一鏡頭計算）。
+- `localAudio` 技能已教 Agent 這些用法，可以直接說「幫鏡頭 2 配一段溫柔的鋼琴配樂」或「用 Serena 念這句旁白」。
+
+## 四、版本控制：上傳到 GitHub 與合併上游更新
+
+這個資料夾（`Toonflow-app`）就是 GitHub 上的 [weichenglin0215/FlowerVideoEditAI](https://github.com/weichenglin0215/FlowerVideoEditAI)，內容是「官方 Toonflow ＋ 本機改造」：
+
+| 名稱 | 指向 | 用途 |
+| --- | --- | --- |
+| `main` 分支 | `origin/main` | 你的版本，平常就在這個分支工作 |
+| `origin` | `github.com/weichenglin0215/FlowerVideoEditAI` | 你的 GitHub，用 `git push` 上傳 |
+| `upstream` | `github.com/HBAI-Ltd/Toonflow-app` | 官方倉庫，只用來抓更新 |
+| `master` 分支 | `upstream/master` | 官方版本的本機副本，不要在上面改東西 |
+
+外層的 `FlowerVideoEditAI` 資料夾本身不是 git 倉庫：`workspace\`（你的 Toonflow 專案與生成的影片）和 `.claude\` 只留在本機。所有本機改動都只在 `localStack/`，與上游檔案不重疊，合併不會衝突。這個倉庫是公開的；commit 使用 GitHub 的 noreply 地址（`git config user.email` 只設在本倉庫），不會公開個人 email。
+
+### 上傳自己的修改
+
+```powershell
+git add localStack
+```
+
+```powershell
+git commit -m "說明這次改了什麼"
+```
+
+```powershell
+git push
+```
+
+### 合併官方更新
+
+開發模式啟動時會重新產生 `apps/server/src/router.ts` 和 `apps/web/src/types/components.d.ts`（通常只有換行差異）。合併前先關掉 Toonflow Server／Web 視窗，再把它們還原，否則 git 會拒絕合併：
 
 ```powershell
 git checkout -- apps/server/src/router.ts apps/web/src/types/components.d.ts
 ```
 
 ```powershell
-git fetch origin
+git fetch upstream
 ```
 
 ```powershell
-git merge origin/master
+git merge upstream/master
 ```
 
 ```powershell
@@ -137,7 +251,11 @@ bun install
 bun run dev:plugins
 ```
 
-`data/`（設定、已安裝的供應商、工作區清單）被 `.gitignore` 排除，合併不會動到。若上游改了供應商介面（`packages/providers/types.d.ts`），再回頭調整 `comfyuiLocal.ts`。
+```powershell
+git push
+```
+
+`data/`（設定、已安裝的供應商、技能、工作區清單、配音環境與模型）被 `.gitignore` 排除，合併與上傳都不會動到。若上游改了供應商介面（`packages/providers/types.d.ts`），再回頭調整 `localStack/providers/` 的兩個供應商。
 
 ## 五、驗證紀錄（2026-12-01，RTX 4090 24 GB、RAM 64 GB、Ollama 0.40.6、ComfyUI 0.46.4）
 
@@ -152,11 +270,37 @@ bun run dev:plugins
 | 顯存交接 | Ollama 已載入 18 GB 時送出影片 → 自動卸載；影片完成後 ComfyUI 自動釋放，顯存回到約 1.9 GB |
 | 中途取消 | ComfyUI 只中斷該 `prompt_id`，2 秒內釋放顯存 |
 
-尚未實測：標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）。
+字幕（2026-12-01，同一台機器、Whisper base Q5_1、ffmpeg 8.1.1）：
+
+| 測試 | 結果 |
+| --- | --- |
+| Agent 依技能寫鏡頭 3 的 H3 提示詞並生成 | 成功：英文結構、`(S1)`、`<d>[Chinese] ……不署名，也懂得送花的人，很少。</d>`；影片念出台詞，畫面沒有燒入字幕 |
+| 畫布「將語音轉為字幕」 | 5 秒影片約 2 秒完成，得到「不属名也懂得送花的人很傻」（簡體、兩個同音錯字） |
+| Agent 依劇本校正「對白字幕」節點 | 改成「……不署名，也懂得送花的人，很少。」，時間碼不變，直接寫回節點 |
+| 校正規則的邊界案例（直接呼叫 qwen3.8 開思考） | 4 例全對：兩段式錯字逐段改正、不把別段搬過來；「(拍攝)」與念錯的雜訊整段刪除 |
+| 「加入字幕」燒進畫面 | 成功，繁體中文正常顯示（沒有方框），輸出 864×480、保留音訊 |
+
+配音與配樂（2026-12-01，同一台機器、Qwen3-TTS 1.7B、PyTorch 2.11 cu128）：
+
+| 測試 | 結果 |
+| --- | --- |
+| MiniMax Music3，30 秒純音樂 | 24 秒完成（含載入 12 GB 模型）；44.1 kHz 立體聲 FLAC，−16 LUFS；實際長度 22 秒（長度是上限，模型會自己收尾）；Whisper 只判定為 `[MUSIC]`，沒有人聲 |
+| ACE-Step 1.5 Turbo，30 秒純音樂 | 6 秒完成；48 kHz 立體聲 FLAC，剛好 30 秒，−21 LUFS；沒有人聲 |
+| Agent 依 `localAudio` 技能生成配樂 | 自己建立音訊生成節點、選 ACE-Step、寫英文標籤描述、設 15 秒／68 BPM／F 大調，經確認卡後生成 MP3 |
+| 「加入配音或配樂」混進已加字幕的影片 | 成功，對白與字幕保留；但「輕聲配樂」25% 幾乎聽不到（H3 原聲 −10 LUFS，這段配樂 −27.5 LUFS），建議用正常音量以上 |
+| Qwen3-TTS 預設音色 | 第一次 24 秒（含載入），之後一句約 6 秒；24 kHz WAV 或 MP3；Whisper 聽寫與原文一致 |
+| Qwen3-TTS 複製聲音（H3 女孩的 5 秒對白當參考） | 10 秒完成（含切換模型）；說話人特徵相似度 0.976，預設女聲 0.893、男聲 0.891 |
+| Qwen3-TTS 聲音設計（「五十多歲男性，低沉溫厚，說話緩慢」） | 35 秒完成（第一次載入該模型）；語速確實放慢（同一句 8.5 秒，預設音色 4.6 秒）；Whisper 聽寫與原文一致 |
+| 配音服務閒置卸載 | 2 分鐘沒用自動卸載，顯存從 5.9 GB 回到 1.9 GB |
+| `tts/setup.ps1` 從零重建環境 | 成功：uv 管理的 Python 3.12、PyTorch 2.11 cu128、三個模型，最後的 GPU 檢查通過 |
+| 改寫供應商後 H3 影片回歸測試 | 480p 4 秒有聲影片正常，39 秒 |
+
+尚未實測：標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）、多段台詞的長影片字幕、英文對白、有歌詞的歌曲、多鏡頭「拼接影片」後再加配樂。
 
 ### 使用提示
 
-- **對白會被燒成字幕**：H3 會把台詞直接畫成畫面字幕。若之後要用 Toonflow 另外上字幕，在提示詞加「無字幕」。
+- **台詞要用 `<d>` 格式**：見「H3 的對白寫法」。寫錯格式時，H3 可能不念台詞，或把台詞畫成畫面字幕。
+- **字幕樣式**：「加入字幕」用預設字型與大小。想改字型、大小、位置，把 SRT 轉成 ASS 字幕檔再用「本機檔案」選入。
 - **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀。
 - **速度**：先用 480p + Turbo 試構圖，滿意再用 768p 出片。
 
@@ -170,9 +314,18 @@ bun run dev:plugins
 | 按「選擇工作目錄」沒反應 | 本機開發模式會在桌面跳出 Windows 資料夾視窗，可能被其他視窗蓋住 |
 | 影片失敗訊息含「無法連線到 127.0.0.1:8188」 | ComfyUI 沒開，執行 `start.ps1` 或 `run_nvidia_gpu.bat` |
 | 想看 ComfyUI 實際收到的工作流 | 開 <http://127.0.0.1:8188>，佇列／歷史紀錄裡可以載入每次 Toonflow 送出的任務 |
+| 音訊節點找不到「將語音轉為字幕」，或提示要安裝 | 到設定 → 本地模型安裝「離線語音轉字幕」與「離線字幕運行庫」 |
+| 字幕是簡體或有錯字 | 正常，Whisper base 的中文會這樣；請 Agent 依劇本校正（第三節） |
+| Agent 校正時替沒對白的片段編了一句台詞 | 推理檔位改成「低」以上再請它重做 |
+| Agent 寫 H3 提示詞沒用 `<d>` 格式 | 確認設定的技能清單裡「本機對白與字幕」有啟用；或在對話裡直接說「照 localSubtitles 技能寫」 |
+| 影片裡沒聽到台詞 | 提示詞的台詞沒用 `<d>[Chinese] …</d>`，或台詞太長；5 秒影片以一到兩句短句為宜 |
+| 配音失敗訊息含「無法連線到 Qwen3-TTS 服務」 | 配音服務沒開：重新執行 `start.ps1`；若從沒裝過，先執行 `localStack\tts\setup.ps1` |
+| 配音念出了括號裡的說明 | 文字框只放要念的字，語氣寫在「語氣指示」 |
+| 「複製聲音」不像 | 參考音訊換成 3–10 秒、只有一個人說話的乾淨片段，並填入逐字稿 |
+| 純音樂卻出現人聲 | 描述裡加上 `instrumental, no vocals`，歌詞欄保持空白 |
+| 配樂混進影片後幾乎聽不到 | 「加入配音或配樂」改用「正常音量」，或在「微調參數」把音量調到 150–200%；H3 原聲很大聲 |
+| 音樂選了 WAV 卻得到 FLAC | 正常：ComfyUI 沒有 WAV 存檔節點，FLAC 是無損格式，可直接用 |
 
 ## 七、後續可擴充（尚未實作）
 
-- **字幕**：Toonflow 已內建本機 Whisper（`apps/server/src/utils/localModel/audio/whisper.ts`）與字幕預覽，可直接從 H3 影片的對白產生字幕。
-- **配音／音樂**：可再寫一個音訊供應商，接 ComfyUI 的音訊模型（例如 ACE-Step）或本機 TTS。
 - **3D**：Toonflow 內建「白模預演」；ComfyUI 已內建 Hunyuan3D 節點，可接成圖片轉 3D 模型。

@@ -1,9 +1,10 @@
-﻿# 一鍵啟動本機版 Toonflow：ComfyUI + Toonflow Server + Toonflow Web，各開一個視窗。
+﻿# 一鍵啟動本機版 Toonflow：ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web，各開一個視窗。
 # 用法（在 Toonflow-app 資料夾）： powershell -ExecutionPolicy Bypass -File localStack\start.ps1
-# 不需要 ComfyUI 時加 -NoComfy。
+# 不需要 ComfyUI 時加 -NoComfy，不需要配音時加 -NoTts。
 param(
   [string]$ComfyRoot = "D:\ComfyUI_windows_portable_Video",
-  [switch]$NoComfy
+  [switch]$NoComfy,
+  [switch]$NoTts
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,6 +24,13 @@ if (-not $NoComfy) {
       -ArgumentList "-s", "ComfyUI\main.py", "--windows-standalone-build", "--output-directory", "E:\ComfyUI_Output" `
       -WorkingDirectory $ComfyRoot
   }
+}
+
+# 配音服務只在裝過（localStack\tts\setup.ps1）時啟動；模型閒置 2 分鐘後自動卸載，平時不佔顯存。
+$ttsPython = Join-Path $repo "data\localStack\qwenTts\venv\Scripts\python.exe"
+if (-not $NoTts -and (Test-Path $ttsPython)) {
+  if (Test-Port 8190) { Write-Host "Qwen3-TTS 已在 8190 埠執行，略過。" }
+  else { Start-Process -FilePath $ttsPython -ArgumentList "localStack\tts\qwenTtsServer.py" -WorkingDirectory $repo }
 }
 
 # ACT: 上游的 `bun run dev` 用 --filter 依相依順序執行，web 相依 server，
