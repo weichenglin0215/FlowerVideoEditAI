@@ -92,7 +92,13 @@ async function uploadImage(comfyUrl, bytes, mimeType, signal) {
   return result.subfolder ? `${result.subfolder}/${result.name}` : result.name;
 }
 
-function buildGraph(unetName, image, { faces, textureSize, seed }) {
+// ComfyUI 輸出放在 output/toonflow/<專案名稱>/ 下；專案名稱取工作區資料夾名，取不到時退回 toonflow/。
+function getPrefix(cwd) {
+  const folder = String(cwd ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/[\\/:*?"<>|]/g, "_").replace(/^\.+/, "").trim();
+  return folder ? `toonflow/${folder}/trellis2` : "toonflow/trellis2";
+}
+
+function buildGraph(unetName, image, { faces, textureSize, seed }, prefix) {
   const sampler = (model, positive, negative, latent, steps, cfg, scheduler) => ({ class_type: "KSampler", inputs: {
     model, seed, steps, cfg, sampler_name: "euler", scheduler, positive, negative, latent_image: latent, denoise: 1,
   } });
@@ -136,7 +142,7 @@ function buildGraph(unetName, image, { faces, textureSize, seed }) {
     normal: { class_type: "BakeNormalMapFromMesh", inputs: { low_poly: ["unwrap", 0], high_poly: ["remesh", 0], resolution: textureSize, cage_distance: 0.05, ignore_backfaces: true } },
     textured: { class_type: "ApplyTextureToMesh", inputs: { mesh: ["unwrap", 0], base_color: ["bake", 0], metallic: ["bake", 1], roughness: ["bake", 2], normal_map: ["normal", 0] } },
     final: { class_type: "MeshSmoothNormals", inputs: { mesh: ["textured", 0], crease_angle: 180 } },
-    save: { class_type: "SaveGLB", inputs: { mesh: ["final", 0], filename_prefix: "toonflow/trellis2" } },
+    save: { class_type: "SaveGLB", inputs: { mesh: ["final", 0], filename_prefix: prefix } },
   };
 }
 
@@ -227,7 +233,7 @@ export default {
         const options = { faces: input.faces ?? 50000, textureSize: input.textureSize ?? 2048, seed: input.seed ?? Math.floor(Math.random() * 2 ** 48) };
         const submitted = await requestJson(`${comfyUrl}/prompt`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: buildGraph(config.unetName, uploaded, options), client_id: "toonflow" }), signal,
+          body: JSON.stringify({ prompt: buildGraph(config.unetName, uploaded, options, getPrefix(context.cwd)), client_id: "toonflow" }), signal,
         }, "送出 ComfyUI 工作流");
         const promptId = submitted?.prompt_id;
         if (!promptId) throw new Error("ComfyUI 沒有回傳 prompt_id");

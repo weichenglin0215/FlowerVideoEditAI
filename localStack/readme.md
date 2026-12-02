@@ -26,6 +26,8 @@ localStack/
   skills/localSubtitles/SKILL.md    # Toonflow Agent 技能：H3 對白提示詞寫法、依劇本校正字幕
   skills/localAudio/SKILL.md        # Toonflow Agent 技能：配音與配樂的模型選擇、寫法、合進影片
   skills/localImage3d/SKILL.md      # Toonflow Agent 技能：Z-Image 提示詞與角色一致、圖片轉 3D 放進白模預演
+  skills/localModels/SKILL.md       # Toonflow Agent 技能：本機有哪些模型、預設選哪個（取代雲端的「全能圖片、Seedance」建議）
+  workflows/*.json                  # 供參考的 ComfyUI 工作流（API 格式），說明見「ComfyUI 工作流與輸出位置」
 ```
 
 ## 一、每天啟動
@@ -81,10 +83,10 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 6. Agent 技能（字幕、H3 對白寫法、配音配樂、圖片與 3D）：
 
    ```powershell
-   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio, localStack\skills\localImage3d data\skills\ -Recurse -Force
+   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio, localStack\skills\localImage3d, localStack\skills\localModels data\skills\ -Recurse -Force
    ```
 
-   複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」「本機圖片與 3D」，預設啟用。
+   複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」「本機圖片與 3D」「本機模型選擇」，預設啟用。
 
 7. 音樂模型（ComfyUI 0.46 內建節點，放在 `D:\ComfyUI_windows_portable_Video\ComfyUI\models\`）：
 
@@ -148,6 +150,8 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 | 最大輸出 | `16384` |
 | 推理檔位 | 關閉=`none`、低=`low`、中=`medium`、高=`high` |
 
+`ollama list` 裡支援工具呼叫的模型（Agent 需要）已全部加進這個供應商，在對話的模型選單可以切換；新下載的模型要自己在設定 → 語言模型 → `ollama` 底下新增模型 ID。可用 `curl http://127.0.0.1:11434/api/show -d '{"model":"名稱"}'` 看 `capabilities` 是否含 `tools`。
+
 **之前一直接不上的主因**：介面寫「本地無鑑權服務可留空」，但金鑰留空時底層 SDK 會直接回 `No API key for provider: toonflow`。Ollama 不檢查金鑰，隨便填一個非空字串即可。
 
 上下文長度要和 Ollama 實際使用的一致：Ollama 0.40 在這台 4090 上預設給 `qwen3.8:27b` 65536（用 `ollama ps` 的 CONTEXT 欄可以看）。Toonflow 若以為上下文更大，長對話會被 Ollama 默默截斷。若想固定不受顯存影響，可以設定系統環境變數 `OLLAMA_CONTEXT_LENGTH=65536` 後重開 Ollama。
@@ -161,11 +165,18 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
 支援：純文字生成、首幀、首尾幀、只有尾幀；4–15 秒；480p／768p；16:9、9:16、1:1、4:3、3:4；可開關同步音訊（H3 原生 32 kHz 立體聲，含對白）。影片節點的「種子」欄位填 -1 為隨機。
 
+解析度與時長在影片節點的「輸出設定」裡選（摘要列顯示「比例 · 解析度 · 秒數」），預設 480p；768p 約慢 2 倍以上。
+
 修改 `providers/comfyuiLocal.ts` 後，用下面這行同步到 Toonflow（或到媒體模型設定裡貼上新程式碼）：
 
 ```powershell
 Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -Force
 ```
+
+### ComfyUI 工作流與輸出位置
+
+- **工作流不是檔案**：供應商每次生成時用程式組出一張 ComfyUI 節點圖，直接以 API 格式 POST 到 `/prompt`，ComfyUI 的 `user/default/workflows` 裡不會有它。`localStack/workflows/` 是同一組節點圖匯出的 JSON（範例提示詞、固定種子），可以直接打開閱讀，也可嘗試拖進 ComfyUI 畫面（新版前端支援載入 API 格式，未逐一驗證）：圖片 `zImageTurbo`、影片 `minimaxH3Turbo*`／`minimaxH3Standard*`（文字與首幀）、音樂 `aceStep15Turbo`／`minimaxMusic3`、3D `trellis2ImageTo3d`。API 格式沒有節點座標，載入後節點會疊在一起，要自己按「整理節點」。
+- **輸出位置**：成品一律先存進專案工作區（`assets/…`）；ComfyUI 自己也留一份在 `--output-directory` 底下，現在分成 `toonflow\<專案名稱>\<模型>_00001_.xxx`，專案名稱就是工作區資料夾名稱。這需要 `apps/server/src/utils/media/provider.ts` 的一行補丁（把工作區名稱交給供應商，搜尋 `workspaceName`）；沒有補丁時退回 `toonflow\<模型>_…`。補丁前產生的檔案仍留在 `toonflow\` 根目錄，不會自動搬動。
 
 ### 圖片：Z-Image Turbo
 
@@ -298,7 +309,9 @@ bun run dev:plugins
 git push
 ```
 
-`data/`（設定、已安裝的供應商、技能、工作區清單、配音環境與模型）被 `.gitignore` 排除，合併與上傳都不會動到。若上游改了供應商介面（`packages/providers/types.d.ts`），再回頭調整 `localStack/providers/` 的兩個供應商。
+`data/`（設定、已安裝的供應商、技能、工作區清單、配音環境與模型）被 `.gitignore` 排除，合併與上傳都不會動到。
+
+目前唯一動到上游程式碼的地方是 `apps/server/src/utils/media/provider.ts` 的 `workspaceName` 補丁（兩行：匯入 `basename`、在供應商物件加一個欄位）。合併時若這裡衝突，保留上游內容再補回這兩行即可；少了它只是輸出不分專案子資料夾，其他功能不受影響。若上游改了供應商介面（`packages/providers/types.d.ts`），再回頭調整 `localStack/providers/` 的兩個供應商。
 
 ## 五、驗證紀錄（2026-12-01～02，RTX 4090 24 GB、RAM 64 GB、Ollama 0.40.6、ComfyUI 0.46.4）
 

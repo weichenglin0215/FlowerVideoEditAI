@@ -3,7 +3,7 @@ import { t, translateMessage, validationOptions } from "@/lib/i18n";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, unlink, writeAtomicSync } from "@toonflow/file";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createContext, SourceTextModule } from "node:vm";
 import type { AudioConvertOptions, Provider, ProviderTaskData, ProviderTools } from "@toonflow/providers";
 import { parse, parseExpression } from "@babel/parser";
@@ -669,6 +669,8 @@ export async function loadMediaProviderSource(source: string, config: Record<str
     queryFetch: fetchRequest,
     sourceRevision: createHash("sha256").update(source).digest("hex"),
     config: providerConfig,
+    // localStack：讓本機供應商知道目前專案名稱（工作區資料夾名），用來把輸出分到各專案的子資料夾。
+    workspaceName: cwd ? basename(resolve(cwd)) : undefined,
     signal,
     saveTaskData: typeof definition.resumeTask === "function" && saveTaskData
       ? async (data: ProviderTaskData) => { await saveTaskData(parseTaskData(data, providerConfig)); } : undefined,

@@ -62,6 +62,8 @@ type TaskData = { promptId: string; model: string; deadline: number };
 
 type Context = {
   config: Config;
+  /** 目前專案（工作區資料夾）的名稱；需要 provider.ts 的一行補丁（見 localStack/readme.md），沒有補丁時為空。 */
+  workspaceName?: string;
   signal?: AbortSignal;
   saveTaskData?: (data: TaskData) => Promise<void>;
   /** 宿主未公開型別的原始 fetch，不綁定生成請求的取消訊號；只用於取消後通知 ComfyUI。 */
@@ -221,7 +223,13 @@ function getSeed(other?: Record<string, unknown>) {
   return Number.isSafeInteger(seedOption) && seedOption >= 0 ? seedOption : Math.floor(Math.random() * 2 ** 48);
 }
 
-function buildGraph(config: Config, request: VideoRequest, images: { first?: string; last?: string }) {
+// ComfyUI 輸出放在 output/toonflow/<專案名稱>/ 下，不同專案的檔案才不會混在一起；取不到專案名稱時退回 toonflow/。
+function getPrefix(context: Context, name: string) {
+  const folder = (context.workspaceName ?? "").replace(/[\\/:*?"<>|]/g, "_").replace(/^\.+/, "").trim();
+  return folder ? `toonflow/${folder}/${name}` : `toonflow/${name}`;
+}
+
+function buildGraph(config: Config, request: VideoRequest, images: { first?: string; last?: string }, prefix: string) {
   const preset = modelSteps[request.model]!;
   const { width, height } = getSize(request.resolution ?? "480p", request.ratio ?? "16:9");
   const seed = getSeed(request.other);
@@ -244,7 +252,7 @@ function buildGraph(config: Config, request: VideoRequest, images: { first?: str
     decode: { class_type: "VAEDecode", inputs: { samples: ["sample", 0], vae: ["videoVae", 0] } },
     video: { class_type: "CreateVideo", inputs: { images: ["decode", 0], fps: 24 } },
     // SaveVideo 的 format 是巢狀下拉（DynamicCombo），子欄位在 API 格式中寫成「format.codec」。
-    save: { class_type: "SaveVideo", inputs: { video: ["video", 0], filename_prefix: "toonflow/minimaxH3", format: "mp4", "format.codec": "auto" } },
+    save: { class_type: "SaveVideo", inputs: { video: ["video", 0], filename_prefix: prefix, format: "mp4", "format.codec": "auto" } },
   };
   if (preset.turbo) graph.lora = { class_type: "LoraLoaderModelOnly", inputs: { model: ["unet", 0], lora_name: config.turboLora, strength_model: 1 } };
   if (images.first) {
@@ -264,14 +272,14 @@ function buildGraph(config: Config, request: VideoRequest, images: { first?: str
 }
 
 // 文字框是曲風與配器描述；歌詞、長度、種子來自模型欄位。ComfyUI 沒有 WAV 存檔節點，非 MP3 一律輸出無損 FLAC。
-function buildMusicGraph(request: AudioRequest, description: string) {
+function buildMusicGraph(request: AudioRequest, description: string, prefix: string) {
   const seed = getSeed(request.other);
   const duration = Number(request.other?.duration ?? 30);
   // ACT: 兩個模型都以 [instrumental] 表示純音樂；若之後發現 Music3 仍會唱，再改成在描述加 no vocals。
   const lyrics = String(request.other?.lyrics ?? "").trim() || "[instrumental]";
   const save: GraphNode = request.format === "mp3"
-    ? { class_type: "SaveAudioMP3", inputs: { audio: ["decode", 0], filename_prefix: `toonflow/${request.model}`, quality: "V0" } }
-    : { class_type: "SaveAudio", inputs: { audio: ["decode", 0], filename_prefix: `toonflow/${request.model}` } };
+    ? { class_type: "SaveAudioMP3", inputs: { audio: ["decode", 0], filename_prefix: prefix, quality: "V0" } }
+    : { class_type: "SaveAudio", inputs: { audio: ["decode", 0], filename_prefix: prefix } };
   if (request.model === "aceStep15Turbo") {
     const files = musicFiles.aceStep15Turbo;
     const bpm = Number(request.other?.bpm ?? 90);
@@ -314,7 +322,7 @@ function buildMusicGraph(request: AudioRequest, description: string) {
 }
 
 // 與官方範本相同：Turbo 不用負面提示（cfg 1），8 步 res_multistep，AuraFlow shift 3。
-function buildImageGraph(request: ImageRequest, count: number) {
+function buildImageGraph(request: ImageRequest, count: number, prefix: string) {
   const files = imageFiles.zImageTurbo;
   const { width, height } = getImageSize(request.size ?? "1K", request.ratio ?? "16:9");
   return {
@@ -330,7 +338,7 @@ function buildImageGraph(request: ImageRequest, count: number) {
       positive: ["text", 0], negative: ["negative", 0], latent_image: ["latent", 0], denoise: 1,
     } },
     decode: { class_type: "VAEDecode", inputs: { samples: ["sample", 0], vae: ["vae", 0] } },
-    save: { class_type: "SaveImage", inputs: { images: ["decode", 0], filename_prefix: `toonflow/${request.model}` } },
+    save: { class_type: "SaveImage", inputs: { images: ["decode", 0], filename_prefix: prefix } },
   } as Record<string, GraphNode>;
 }
 
@@ -518,7 +526,7 @@ export default {
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60000), ...(this.signal ? [this.signal] : [])]);
 
     await releaseOllama(this, signal);
-    return runGraph(this, comfyUrl, buildImageGraph(request, count), request.model, signal);
+    return runGraph(this, comfyUrl, buildImageGraph(request, count, getPrefix(this, request.model)), request.model, signal);
   },
   async generateVideo(this: Context, request: VideoRequest): Promise<MediaAsset[]> {
     this.signal?.throwIfAborted();
@@ -538,7 +546,7 @@ export default {
       first: first ? await uploadImage(this, comfyUrl, first, signal) : undefined,
       last: request.lastFrame ? await uploadImage(this, comfyUrl, request.lastFrame, signal) : undefined,
     };
-    return runGraph(this, comfyUrl, buildGraph(this.config, request, images), request.model, signal);
+    return runGraph(this, comfyUrl, buildGraph(this.config, request, images, getPrefix(this, request.model)), request.model, signal);
   },
   async generateAudio(this: Context, request: AudioRequest): Promise<MediaAsset[]> {
     this.signal?.throwIfAborted();
@@ -552,7 +560,7 @@ export default {
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60000), ...(this.signal ? [this.signal] : [])]);
 
     await releaseOllama(this, signal);
-    return runGraph(this, comfyUrl, buildMusicGraph(request, description), request.model, signal);
+    return runGraph(this, comfyUrl, buildMusicGraph(request, description, getPrefix(this, request.model)), request.model, signal);
   },
   async resumeTask(this: Context, data: TaskData): Promise<MediaAsset[]> {
     if (typeof data?.promptId !== "string" || !data.promptId || typeof data.model !== "string") throw new Error("ComfyUI 任務資料無效，無法恢復");
