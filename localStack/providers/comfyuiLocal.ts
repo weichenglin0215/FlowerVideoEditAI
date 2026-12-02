@@ -1,4 +1,4 @@
-// 本機 ComfyUI 媒體供應商：MiniMax-H3 有聲影片；ACE-Step 1.5、MiniMax Music3 音樂。
+// 本機 ComfyUI 媒體供應商：Z-Image Turbo 圖片；MiniMax-H3 有聲影片；ACE-Step 1.5、MiniMax Music3 音樂。
 // 安裝方式見 localStack/readme.md；此檔案只在本專案（FlowerVideoEditAI）的 main 分支維護，不修改上游原始碼。
 // 執行環境是 Toonflow 的供應商沙箱：不能 import，也沒有 FormData、crypto、process。
 
@@ -21,6 +21,17 @@ type VideoRequest = {
   resolution?: string;
   generateAudio?: boolean;
   watermark?: boolean;
+  other?: Record<string, unknown>;
+};
+
+type ImageRequest = {
+  model: string;
+  prompt: string;
+  images?: MediaInput[];
+  mask?: MediaInput;
+  n?: number;
+  ratio?: string;
+  size?: string;
   other?: Record<string, unknown>;
 };
 
@@ -58,7 +69,7 @@ type Context = {
   tool: { fetch: typeof fetch; hash: (data: Uint8Array | string) => number | bigint };
 };
 
-type MediaAsset = { mediaType: "video" | "audio"; type: "binary"; data: Uint8Array; mimeType: string };
+type MediaAsset = { mediaType: "image" | "video" | "audio"; type: "binary"; data: Uint8Array; mimeType: string };
 
 type GraphNode = { class_type: string; inputs: Record<string, unknown> };
 
@@ -72,6 +83,24 @@ const musicFiles = {
   aceStep15Turbo: { unet: "acestep_v1.5_turbo.safetensors", clip1: "qwen_0.6b_ace15.safetensors", clip2: "qwen_1.7b_ace15.safetensors", vae: "ace_1.5_vae.safetensors" },
   minimaxMusic3: { unet: "minimax_music3_dit_int8_convrot.safetensors", clip: "minimax_music3_text_encoder_pruned_int8_convrot.safetensors", vae: "minimax_music3_dav.safetensors" },
 };
+
+// 圖片模型檔名與官方範本 image_z_image_turbo 相同。
+const imageFiles = {
+  zImageTurbo: { unet: "z_image_turbo_bf16.safetensors", clip: "qwen_3_4b.safetensors", vae: "ae.safetensors" },
+};
+
+// Z-Image 以約 1 MP 訓練；2K 取 1.5 倍邊長（約 2.4 MP，16:9 = 2048x1152）。邊長取 16 的倍數。
+const imageEdges: Record<string, number> = { "1K": 1024, "2K": 1536 };
+const imageRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"];
+
+function getImageSize(size: string, ratio: string) {
+  const edge = imageEdges[size];
+  if (!edge) throw new Error(`不支援的圖片尺寸：${size}，可用 1K 或 2K`);
+  if (!imageRatios.includes(ratio)) throw new Error(`不支援的圖片比例：${ratio}`);
+  const [w, h] = ratio.split(":").map(Number) as [number, number];
+  const width = Math.sqrt(edge * edge * w / h);
+  return { width: Math.round(width / 16) * 16, height: Math.round(edge * edge / width / 16) * 16 };
+}
 
 // H3 原生畫布短邊 768、長邊上限 1344，邊長為 32 的倍數；480p 對應官方範本的 0.4MP 預設（16:9 = 864x480）。
 const shortEdges: Record<string, number> = { "480p": 480, "768p": 768 };
@@ -284,6 +313,27 @@ function buildMusicGraph(request: AudioRequest, description: string) {
   } as Record<string, GraphNode>;
 }
 
+// 與官方範本相同：Turbo 不用負面提示（cfg 1），8 步 res_multistep，AuraFlow shift 3。
+function buildImageGraph(request: ImageRequest, count: number) {
+  const files = imageFiles.zImageTurbo;
+  const { width, height } = getImageSize(request.size ?? "1K", request.ratio ?? "16:9");
+  return {
+    unet: { class_type: "UNETLoader", inputs: { unet_name: files.unet, weight_dtype: "default" } },
+    clip: { class_type: "CLIPLoader", inputs: { clip_name: files.clip, type: "lumina2", device: "default" } },
+    vae: { class_type: "VAELoader", inputs: { vae_name: files.vae } },
+    shift: { class_type: "ModelSamplingAuraFlow", inputs: { model: ["unet", 0], shift: 3 } },
+    text: { class_type: "CLIPTextEncode", inputs: { clip: ["clip", 0], text: request.prompt } },
+    negative: { class_type: "ConditioningZeroOut", inputs: { conditioning: ["text", 0] } },
+    latent: { class_type: "EmptySD3LatentImage", inputs: { width, height, batch_size: count } },
+    sample: { class_type: "KSampler", inputs: {
+      model: ["shift", 0], seed: getSeed(request.other), steps: 8, cfg: 1, sampler_name: "res_multistep", scheduler: "simple",
+      positive: ["text", 0], negative: ["negative", 0], latent_image: ["latent", 0], denoise: 1,
+    } },
+    decode: { class_type: "VAEDecode", inputs: { samples: ["sample", 0], vae: ["vae", 0] } },
+    save: { class_type: "SaveImage", inputs: { images: ["decode", 0], filename_prefix: `toonflow/${request.model}` } },
+  } as Record<string, GraphNode>;
+}
+
 async function cancelPrompt(ctx: Context, comfyUrl: string, promptId: string) {
   // 取消後 tool.fetch 會直接拋錯，只能用宿主的原始 fetch；沒有就說明遠端可能仍在執行。
   const rawFetch = ctx.queryFetch;
@@ -319,13 +369,14 @@ async function freeComfyIfIdle(ctx: Context, comfyUrl: string, promptId: string)
 }
 
 const mimeTypes: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
   mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska",
   flac: "audio/flac", mp3: "audio/mpeg", opus: "audio/ogg", wav: "audio/wav",
 };
 
 async function waitForOutput(ctx: Context, comfyUrl: string, task: TaskData): Promise<MediaAsset[]> {
   const signal = ctx.signal;
-  const mediaType = Object.hasOwn(musicFiles, task.model) ? "audio" : "video";
+  const mediaType = Object.hasOwn(imageFiles, task.model) ? "image" : Object.hasOwn(musicFiles, task.model) ? "audio" : "video";
   let missingChecks = 0;
   try {
     while (true) {
@@ -350,15 +401,20 @@ async function waitForOutput(ctx: Context, comfyUrl: string, task: TaskData): Pr
         throw Object.assign(new Error(`ComfyUI 生成失敗：${reason}`), { code: "MEDIA_TASK_FAILED" });
       }
       if (!entry.status?.completed) continue;
+      // 圖片一次可能多張（batch），影片與音樂只有一個檔案；全部依序下載。
       const saved = Object.values(entry.outputs?.save ?? {}).flatMap(value => Array.isArray(value) ? value : [])
-        .find((item): item is { filename: string; subfolder?: string; type?: string } =>
+        .filter((item): item is { filename: string; subfolder?: string; type?: string } =>
           typeof item?.filename === "string" && mimeTypes[item.filename.split(".").pop()!.toLowerCase()]?.startsWith(mediaType + "/") === true);
-      if (!saved) throw Object.assign(new Error(`ComfyUI 已完成，但存檔節點沒有輸出${mediaType === "audio" ? "音訊" : "影片"}檔`), { code: "MEDIA_TASK_FAILED" });
-      const query = new URLSearchParams({ filename: saved.filename, subfolder: saved.subfolder ?? "", type: saved.type ?? "output" });
-      const response = await ctx.tool.fetch(`${comfyUrl}/view?${query}`, { signal });
-      if (!response.ok) throw new Error(`下載 ComfyUI 輸出失敗（HTTP ${response.status}）`);
-      const mimeType = mimeTypes[saved.filename.split(".").pop()!.toLowerCase()]!;
-      return [{ mediaType, type: "binary", data: Buffer.from(await response.arrayBuffer()), mimeType }];
+      if (!saved.length) throw Object.assign(new Error(`ComfyUI 已完成，但存檔節點沒有輸出${{ image: "圖片", audio: "音訊", video: "影片" }[mediaType]}檔`), { code: "MEDIA_TASK_FAILED" });
+      const assets: MediaAsset[] = [];
+      for (const file of saved) {
+        const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder ?? "", type: file.type ?? "output" });
+        const response = await ctx.tool.fetch(`${comfyUrl}/view?${query}`, { signal });
+        if (!response.ok) throw new Error(`下載 ComfyUI 輸出失敗（HTTP ${response.status}）`);
+        const mimeType = mimeTypes[file.filename.split(".").pop()!.toLowerCase()]!;
+        assets.push({ mediaType, type: "binary", data: Buffer.from(await response.arrayBuffer()), mimeType });
+      }
+      return assets;
     }
   } catch (error) {
     if (signal?.aborted) await cancelPrompt(ctx, comfyUrl, task.promptId);
@@ -369,7 +425,7 @@ async function waitForOutput(ctx: Context, comfyUrl: string, task: TaskData): Pr
 }
 
 
-// 送出工作流、先存恢復資料再等待結果；影片與音樂共用。
+// 送出工作流、先存恢復資料再等待結果；圖片、影片與音樂共用。
 async function runGraph(ctx: Context, comfyUrl: string, graph: Record<string, GraphNode>, model: string, signal: AbortSignal) {
   const timeoutMinutes = Number(ctx.config.timeoutMinutes) > 0 ? Number(ctx.config.timeoutMinutes) : 60;
   const submitted = await requestJson(ctx, `${comfyUrl}/prompt`, {
@@ -384,9 +440,9 @@ async function runGraph(ctx: Context, comfyUrl: string, graph: Record<string, Gr
 
 export default {
   id: "comfyuiLocal",
-  label: "本機 ComfyUI（H3 影片、音樂）",
-  version: "2.1.0",
-  readme: "透過本機 ComfyUI 執行 MiniMax-H3 產生有聲影片，以及 ACE-Step 1.5、MiniMax Music3 產生音樂。需要 ComfyUI 0.46 以上與對應的模型檔（見 localStack/readme.md）。生成前會請 Ollama 卸載語言模型以釋放顯存，完成後（佇列清空時）會請 ComfyUI 卸載模型。音樂的文字框寫曲風與配器，歌詞與長度在模型設定；選 MP3 輸出 MP3，其他格式一律輸出無損 FLAC。",
+  label: "本機 ComfyUI（圖片、H3 影片、音樂）",
+  version: "2.2.0",
+  readme: "透過本機 ComfyUI 執行 Z-Image Turbo 產生圖片、MiniMax-H3 產生有聲影片，以及 ACE-Step 1.5、MiniMax Music3 產生音樂。需要 ComfyUI 0.46 以上與對應的模型檔（見 localStack/readme.md）。生成前會請 Ollama 卸載語言模型以釋放顯存，完成後（佇列清空時）會請 ComfyUI 卸載模型。音樂的文字框寫曲風與配器，歌詞與長度在模型設定；選 MP3 輸出 MP3，其他格式一律輸出無損 FLAC。",
   rules: [
     { type: "input", field: "comfyUrl", title: "ComfyUI 位址", value: "http://127.0.0.1:8188" },
     { type: "input", field: "ollamaUrl", title: "Ollama 位址（生成前卸載語言模型；留空則不處理）", value: "http://127.0.0.1:11434" },
@@ -399,6 +455,14 @@ export default {
     { type: "inputNumber", field: "timeoutMinutes", title: "單次生成最長等待（分鐘）", value: 60, props: { min: 5, max: 600 } },
   ],
   models: [
+    {
+      id: "zImageTurbo",
+      label: "Z-Image Turbo 圖片（8 步，本機）",
+      type: "image",
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+      rules: [{ type: "inputNumber", field: "seed", title: "種子（-1 為隨機）", value: -1 }],
+    },
     {
       id: "minimaxH3Turbo",
       label: "MiniMax-H3 Turbo（8 步，本機）",
@@ -443,6 +507,19 @@ export default {
       ],
     },
   ],
+  async generateImage(this: Context, request: ImageRequest): Promise<MediaAsset[]> {
+    this.signal?.throwIfAborted();
+    if (!Object.hasOwn(imageFiles, request.model)) throw new Error(`未知的模型：${request.model}`);
+    if (!request.prompt?.trim()) throw new Error("請輸入圖片提示詞");
+    if (request.images?.length || request.mask) throw new Error("Z-Image Turbo 只能用文字生成圖片，不支援參考圖或遮罩，請移除連線");
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error("一次可生成 1–4 張圖片");
+    const comfyUrl = getBaseUrl(this.config.comfyUrl, "ComfyUI ");
+    const signal = AbortSignal.any([AbortSignal.timeout(5 * 60000), ...(this.signal ? [this.signal] : [])]);
+
+    await releaseOllama(this, signal);
+    return runGraph(this, comfyUrl, buildImageGraph(request, count), request.model, signal);
+  },
   async generateVideo(this: Context, request: VideoRequest): Promise<MediaAsset[]> {
     this.signal?.throwIfAborted();
     if (!modelSteps[request.model]) throw new Error(`未知的模型：${request.model}`);

@@ -41,6 +41,7 @@ else { Start-Process -FilePath $bun -ArgumentList "run", "dev:server" -WorkingDi
 if (Test-Port 5173) { Write-Host "Toonflow Web 已在 5173 埠執行，略過。" }
 else { Start-Process -FilePath $bun -ArgumentList "run", "dev:web" -WorkingDirectory $repo }
 
-Write-Host "等待 Toonflow Web 啟動..."
-for ($i = 0; $i -lt 60 -and -not (Test-Port 5173); $i++) { Start-Sleep -Seconds 1 }
+# Web 通常比 Server 早好；Server 還沒起來時開網頁，Web 視窗會印 ECONNREFUSED 127.0.0.1:3000。所以兩個都等。
+Write-Host "等待 Toonflow Server 與 Web 啟動..."
+for ($i = 0; $i -lt 90 -and -not ((Test-Port 3000) -and (Test-Port 5173)); $i++) { Start-Sleep -Seconds 1 }
 Start-Process "http://localhost:5173"

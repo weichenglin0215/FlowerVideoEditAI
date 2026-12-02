@@ -5,11 +5,12 @@
 | 環節 | 本機方案 | 狀態 |
 | --- | --- | --- |
 | 文字／劇本 | Ollama `qwen3.8:27b`（OpenAI 相容介面） | 可用 |
+| 圖片 | ComfyUI + Z-Image Turbo（`providers/comfyuiLocal.ts`） | 可用，見第三節「圖片」 |
 | 影片（含同步音訊） | ComfyUI + MiniMax-H3（`providers/comfyuiLocal.ts`） | 可用，見「驗證紀錄」 |
 | 字幕 | Toonflow 內建本機 Whisper 產生時間碼 → `qwen3.8:27b` 依劇本校正（`skills/localSubtitles`）→ 燒進畫面 | 可用，見第三節「字幕」 |
 | 配音 | Qwen3-TTS（獨立 Python 環境，`tts/qwenTtsServer.py` + `providers/qwenTtsLocal.ts`）：預設音色、聲音設計、複製聲音 | 可用，見第三節「配音與配樂」 |
 | 音樂 | ComfyUI + ACE-Step 1.5 Turbo、MiniMax Music3（`providers/comfyuiLocal.ts`） | 可用，見第三節「配音與配樂」 |
-| 3D | 尚未接入，見最後一節 | 規劃中 |
+| 3D | ComfyUI + TRELLIS.2 圖片轉 GLB（`tools/local3d.tool.js`），再匯入 Toonflow 內建的白模預演 | 可用，見第三節「3D」 |
 
 ## 目錄
 
@@ -17,12 +18,14 @@
 localStack/
   readme.md                         # 本文件
   start.ps1                         # 一鍵啟動 ComfyUI、配音服務、Toonflow
-  providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
+  providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 Z-Image 圖片、MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
   providers/qwenTtsLocal.ts         # Toonflow 媒體供應商：呼叫本機 Qwen3-TTS 配音服務
+  tools/local3d.tool.js             # Toonflow Agent 工具：本機 ComfyUI 跑 TRELLIS.2，圖片轉 GLB 3D 模型
   tts/qwenTtsServer.py              # Qwen3-TTS 本機服務（127.0.0.1:8190）
   tts/setup.ps1                     # 安裝配音服務的獨立 Python 環境與模型
   skills/localSubtitles/SKILL.md    # Toonflow Agent 技能：H3 對白提示詞寫法、依劇本校正字幕
   skills/localAudio/SKILL.md        # Toonflow Agent 技能：配音與配樂的模型選擇、寫法、合進影片
+  skills/localImage3d/SKILL.md      # Toonflow Agent 技能：Z-Image 提示詞與角色一致、圖片轉 3D 放進白模預演
 ```
 
 ## 一、每天啟動
@@ -75,13 +78,13 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
 5. 本機 Whisper（字幕用）：Toonflow 設定 → 本地模型，安裝「離線語音轉字幕」（`ggml-base-q5_1.bin`，60 MB）與「離線字幕運行庫」（whisper.cpp，3.8 MB）。檔案放在 `data/model/`，安裝時會驗 SHA-256。
 
-6. Agent 技能（字幕、H3 對白寫法、配音配樂）：
+6. Agent 技能（字幕、H3 對白寫法、配音配樂、圖片與 3D）：
 
    ```powershell
-   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio data\skills\ -Recurse -Force
+   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio, localStack\skills\localImage3d data\skills\ -Recurse -Force
    ```
 
-   複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」，預設啟用。
+   複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」「本機圖片與 3D」，預設啟用。
 
 7. 音樂模型（ComfyUI 0.46 內建節點，放在 `D:\ComfyUI_windows_portable_Video\ComfyUI\models\`）：
 
@@ -102,11 +105,31 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
    會下載 PyTorch CUDA 版（約 3 GB）、qwen-tts 套件，以及 `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`、`-Base`、`-VoiceDesign` 三個模型（各約 4.5 GB）。可重複執行，已下載的會略過。
 
-9. 供應商檔案同步到 Toonflow（第一次或修改後）：
+9. 圖片與 3D 模型（ComfyUI 0.46 內建節點，放在 `D:\ComfyUI_windows_portable_Video\ComfyUI\models\`）：
 
-   ```powershell
-   Copy-Item localStack\providers\comfyuiLocal.ts, localStack\providers\qwenTtsLocal.ts data\providers\ -Force
-   ```
+   | 模型 | 子資料夾 | 檔名 | 大小 | 來源 |
+   | --- | --- | --- | --- | --- |
+   | Z-Image Turbo | `diffusion_models` | `z_image_turbo_bf16.safetensors` | 11.5 GB | HuggingFace `Comfy-Org/Z-Image-Turbo` 的 `split_files/` |
+   | | `text_encoders` | `qwen_3_4b.safetensors` | 7.5 GB | 同上 |
+   | | `vae` | `ae.safetensors` | 0.3 GB | 同上 |
+   | TRELLIS.2 | `diffusion_models` | `trellis_2_bf16.safetensors` | 9.6 GB | HuggingFace `Comfy-Org/TRELLIS.2` |
+   | | `vae` | `trellis_2_shape_vae_bf16.safetensors`、`trellis_2_texture_vae_bf16.safetensors` | 1.0 + 0.9 GB | 同上 |
+   | | `clip_vision` | `dino_v3_vit_l.safetensors` | 1.1 GB | 同上 |
+   | BiRefNet 去背 | `background_removal` | `birefnet.safetensors` | 0.4 GB | HuggingFace `Comfy-Org/BiRefNet` |
+
+   授權：Z-Image 為 Apache 2.0；TRELLIS.2 為 MIT；BiRefNet 為 MIT。
+
+10. 供應商與工具同步到 Toonflow（第一次或修改後）：
+
+    ```powershell
+    Copy-Item localStack\providers\comfyuiLocal.ts, localStack\providers\qwenTtsLocal.ts data\providers\ -Force
+    ```
+
+    ```powershell
+    Copy-Item localStack\tools\local3d.tool.js data\tools\ -Force
+    ```
+
+    工具複製後要重新整理網頁；設定 → 工具會出現「本機 3D（TRELLIS.2）」，預設啟用。
 
 ## 三、Toonflow 內的設定（已完成，存在 `data/settings.json`）
 
@@ -131,7 +154,7 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
 ### 影片模型：本機 ComfyUI（MiniMax-H3）
 
-設定 → 媒體模型 → 已安裝「本機 ComfyUI（MiniMax-H3）」，提供兩個模型：
+設定 → 媒體模型 → 已安裝「本機 ComfyUI（圖片、H3 影片、音樂）」，影片有兩個模型：
 
 - **MiniMax-H3 Turbo（8 步）**：套用 8 步加速 LoRA，建議預設用這個。
 - **MiniMax-H3 標準（20 步）**：官方範本預設，品質較好但慢約 2.5 倍。
@@ -144,6 +167,26 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -Force
 ```
 
+### 圖片：Z-Image Turbo
+
+畫布上的「圖片生成」節點選「Z-Image Turbo 圖片（8 步，本機）」：
+
+- 尺寸 `1K`（約 1 MP，16:9 = 1360x768，接近 H3 的 768p）或 `2K`（約 2.4 MP，16:9 = 2048x1152）；比例 16:9、9:16、1:1、4:3、3:4、3:2、2:3。「種子」填 -1 為隨機。
+- 只能用文字生成：**不能連參考圖、不能局部重繪**（Z-Image Turbo 沒有這個能力），連了會直接報錯。
+- 提示詞用完整的中文或英文句子描述主體、場景、光線、鏡頭與畫風；畫面上要出現的字用引號包起來。Turbo 沒有負面提示詞。
+- 角色要在各鏡頭長得一樣：每個鏡頭都貼上同一段固定的角色外觀描述，並固定種子。`localImage3d` 技能已經教 Agent 這樣寫。
+- 生成的圖片可以直接連到影片節點當首幀。
+
+### 3D：TRELLIS.2 與白模預演
+
+Toonflow 的媒體節點只有圖片、影片、音訊三種，沒有 3D 類型，所以 3D 做成 Agent 工具「本機 3D（TRELLIS.2）」（`imageTo3d`），配合 Toonflow 內建的「白模預演」節點使用：
+
+1. 準備一張單一物件或角色的圖：主體完整、背景單純、四分之三視角。可以先用 Z-Image 生成，提示詞加「純白背景、完整入鏡、產品攝影」。
+2. 對 Agent 說「把這張圖做成 3D 模型」。工具會自動去背，用 TRELLIS.2 產生形狀與貼圖，減面到 5 萬面、展 UV、烘焙顏色與法線貼圖，存成 `assets/local3d/<圖名>_<時間>.glb`。
+3. 要放進場景時說「匯入白模預演」：Agent 會呼叫白模預演節點的 `editorImportModel`。也可以自己在白模預演的素材庫按「匯入」選這個 GLB（上限 50 MB）。
+
+背面是模型從單張圖推測的；透明、薄片、毛髮類效果較差；產生的模型沒有骨架，不能直接做動作。
+
 ### 顯存交接（4090 只有 24 GB）
 
 `qwen3.8:27b` 約佔 18 GB，H3 的 diffusion 模型 21 GB，兩者不能同時在顯存裡。供應商會自動處理：
@@ -151,7 +194,7 @@ Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -F
 1. 送出影片前，呼叫 Ollama `/api/ps` 找出已載入的模型，用 `keep_alive: 0` 卸載。
 2. 影片完成後，如果 ComfyUI 佇列已經清空，就呼叫 `/free` 卸載 H3（佇列還有其他影片時不卸載，避免每支都重載 20 GB）。
 3. 下次 Agent 用 Ollama 時會自動重新載入（約 15–20 秒）。
-4. 音樂與配音也一樣：生成前先卸載 Ollama；ComfyUI 完成後釋放音樂模型；配音服務的模型閒置 2 分鐘後自動卸載（`qwenTtsServer.py --idle` 可調）。
+4. 圖片、3D、音樂與配音也一樣：生成前先卸載 Ollama；ComfyUI 完成後釋放模型；配音服務的模型閒置 2 分鐘後自動卸載（`qwenTtsServer.py --idle` 可調）。
 
 在 Toonflow 取消影片生成時，供應商只會取消自己的那個 ComfyUI 任務（依 `prompt_id`），不會中斷 ComfyUI 裡其他人的工作。
 
@@ -257,7 +300,7 @@ git push
 
 `data/`（設定、已安裝的供應商、技能、工作區清單、配音環境與模型）被 `.gitignore` 排除，合併與上傳都不會動到。若上游改了供應商介面（`packages/providers/types.d.ts`），再回頭調整 `localStack/providers/` 的兩個供應商。
 
-## 五、驗證紀錄（2026-12-01，RTX 4090 24 GB、RAM 64 GB、Ollama 0.40.6、ComfyUI 0.46.4）
+## 五、驗證紀錄（2026-12-01～02，RTX 4090 24 GB、RAM 64 GB、Ollama 0.40.6、ComfyUI 0.46.4）
 
 範例專案在 `E:\3D_prj\VS2022_prj\FlowerVideoEditAI\workspace\flowerShopDemo`。
 
@@ -295,13 +338,23 @@ git push
 | `tts/setup.ps1` 從零重建環境 | 成功：uv 管理的 Python 3.12、PyTorch 2.11 cu128、三個模型，最後的 GPU 檢查通過 |
 | 改寫供應商後 H3 影片回歸測試 | 480p 4 秒有聲影片正常，39 秒 |
 
-尚未實測：標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）、多段台詞的長影片字幕、英文對白、有歌詞的歌曲、多鏡頭「拼接影片」後再加配樂。
+圖片與 3D（2026-12-02，同一台機器、Z-Image Turbo bf16、TRELLIS.2 bf16）：
+
+| 測試 | 結果 |
+| --- | --- |
+| Z-Image 1K 16:9（花店門口的女生，招牌寫「小花日和」） | 10 秒完成（含載入模型），1360×768；人物、服裝、光線、景深都照提示詞。招牌字寫成「小花日加」，中文字偶爾會寫錯 |
+| Z-Image 2K 1:1（琺瑯澆水壺產品照） | 14 秒完成，1536×1536，純白背景、物件完整 |
+| Agent 依 `localImage3d` 技能產生鏡頭 1 首幀 | 自己建立圖片生成節點、選 Z-Image、寫提示詞，經確認卡後生成 1360×768 首幀 |
+| `imageTo3d`：澆水壺圖片轉 3D | 119 秒完成；50000 面、2048 貼圖（顏色、金屬度／粗糙度、法線）、8.8 MB 的自包含 GLB；完成後 ComfyUI 釋放顯存（回到 2.5 GB） |
+| Agent 一句話完成「做成 3D → 新增白模預演節點 → 匯入」 | 成功：Agent 呼叫 `imageTo3d`、`addNode`、白模預演的 `editorImportModel`，場景中的澆水壺形狀、顏色、陰影正常 |
+
+尚未實測：標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）、多段台詞的長影片字幕、英文對白、有歌詞的歌曲、多鏡頭「拼接影片」後再加配樂；Z-Image 首幀直接接 H3 影片；人物全身圖轉 3D。
 
 ### 使用提示
 
 - **台詞要用 `<d>` 格式**：見「H3 的對白寫法」。寫錯格式時，H3 可能不念台詞，或把台詞畫成畫面字幕。
 - **字幕樣式**：「加入字幕」用預設字型與大小。想改字型、大小、位置，把 SRT 轉成 ASS 字幕檔再用「本機檔案」選入。
-- **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀。
+- **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀；用 Z-Image 做首幀時，每鏡貼同一段角色外觀描述並固定種子。
 - **速度**：先用 480p + Turbo 試構圖，滿意再用 768p 出片。
 
 ## 六、疑難排解
@@ -325,7 +378,13 @@ git push
 | 純音樂卻出現人聲 | 描述裡加上 `instrumental, no vocals`，歌詞欄保持空白 |
 | 配樂混進影片後幾乎聽不到 | 「加入配音或配樂」改用「正常音量」，或在「微調參數」把音量調到 150–200%；H3 原聲很大聲 |
 | 音樂選了 WAV 卻得到 FLAC | 正常：ComfyUI 沒有 WAV 存檔節點，FLAC 是無損格式，可直接用 |
+| 圖片生成失敗：「不支援參考圖或遮罩」 | Z-Image Turbo 只能文字生圖，把連到圖片生成節點的參考圖拿掉，或退出局部重繪 |
+| 圖片裡的中文字寫錯 | Z-Image 偶爾會寫錯中文字；字少一點、換種子重生，或之後用剪輯工具加字 |
+| Agent 說沒有 `imageTo3d` 工具 | 確認 `data\tools\local3d.tool.js` 存在，設定 → 工具裡「本機 3D（TRELLIS.2）」有啟用，再開一個新對話 |
+| 3D 模型缺一塊或黏到背景 | 換一張背景單純、主體完整不被裁切的圖；人物用全身站姿 |
+| 匯入白模預演時說超過 50 MB | `imageTo3d` 的 `faces` 調低或 `textureSize` 改 1024 |
 
 ## 七、後續可擴充（尚未實作）
 
-- **3D**：Toonflow 內建「白模預演」；ComfyUI 已內建 Hunyuan3D 節點，可接成圖片轉 3D 模型。
+- **參考圖生圖（角色一致）**：Z-Image Turbo 只能文字生圖。要「照這個角色畫新鏡頭」需要圖片編輯模型（例如 Qwen-Image-Edit），可用同樣方式加進 `comfyuiLocal.ts`。
+- **3D 角色動作**：TRELLIS.2 產生的是靜態模型；要讓角色在白模預演裡做動作，需要另外綁骨架。
