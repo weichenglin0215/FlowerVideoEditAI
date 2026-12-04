@@ -133,6 +133,21 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
     工具複製後要重新整理網頁；設定 → 工具會出現「本機 3D（TRELLIS.2）」，預設啟用。
 
+### 第二台電腦（RTX 4060 Ti 16 GB、RAM 32 GB，2026-12-04 安裝）
+
+和上面的步驟相同，差異如下。
+
+| 項目 | 這台的情況 |
+| --- | --- |
+| 專案資料夾 | `E:\FlowerVideoEditAIRoot\FlowerVideoEditAI` |
+| ComfyUI | `E:\ComfyUI_windows_portable_Video`，由 0.24.0 更新到 0.47.2，輸出到 `D:\ComfyUI_Output`；`start.ps1` 會自動選到。更新前的 Python 套件清單在該資料夾的 `update\preUpdate_20261204_pipFreeze.txt`，程式碼備份分支是 `backup_branch_2026-12-04_09_37_39` |
+| Z-Image | 用另一套 ComfyUI（`E:\ComfyUI_windows_portable`）已有的檔案，在 `_Video` 的 `models\diffusion_models` 與 `models\text_encoders` 各建一個硬連結，不另佔空間。原因：模型在子資料夾，且 `extra_model_paths.yaml` 的 `models/clip/` 那行尾端有空格，讀不到 `qwen_3_4b` |
+| MiniMax-H3、ACE-Step、Music3、TRELLIS.2、BiRefNet | **尚未下載**（共約 78 GB），影片、音樂、3D 暫時不能用 |
+| 文字模型 | 以 `gemma4:12b` 為主（排在 `ollama` 供應商第一個，新瀏覽器預設選它）。電腦上既有的第三方 Qwen3.8 27B Q3 量化版與其他支援工具呼叫的模型也在清單裡，可在對話的模型選單切換；上下文 65536、最大輸出 16384 |
+| 字幕執行程式 | 預設下載來源失敗，改選 GitHub 來源後安裝成功 |
+
+實測：Z-Image 1K 首張 85 秒（含載入）、第二張 51 秒；Qwen3-TTS 預設音色第一次 31 秒；Qwen3.8 Q3 約有 26% 跑在 CPU，生成 2.3 token/秒（ComfyUI、配音服務、Toonflow 同時開著）到 4.4 token/秒（ComfyUI 與配音服務關掉）；同條件的 `gemma4:12b` 全在顯卡上，18.7 token/秒。`gemma4:12b` 直接呼叫 Ollama 測試：推理關閉時能正確呼叫工具寫出繁體中文的 `劇本.md`（11 秒）；推理「低」做一組字幕校正（同音錯字改正、雜訊段落刪除）結果正確（8 秒）。在 Toonflow Agent 裡的實際對話尚未測。MiniMax-H3 在這台的速度與可行性尚未實測。
+
 ## 三、Toonflow 內的設定（已完成，存在 `data/settings.json`）
 
 ### 文字模型：Ollama

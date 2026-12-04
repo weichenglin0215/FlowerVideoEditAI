@@ -2,12 +2,26 @@
 # 用法（在 Toonflow-app 資料夾）： powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 # 不需要 ComfyUI 時加 -NoComfy，不需要配音時加 -NoTts。
 param(
-  [string]$ComfyRoot = "D:\ComfyUI_windows_portable_Video",
+  [string]$ComfyRoot = "",
+  [string]$ComfyOutput = "",
   [switch]$NoComfy,
   [switch]$NoTts
 )
 
 $ErrorActionPreference = "Stop"
+
+# 各台電腦的 ComfyUI 與輸出資料夾位置不同；沒指定參數時，取清單中第一個存在的。
+$machines = @(
+  @{ Root = "D:\ComfyUI_windows_portable_Video"; Output = "E:\ComfyUI_Output" },
+  @{ Root = "E:\ComfyUI_windows_portable_Video"; Output = "D:\ComfyUI_Output" }
+)
+if (-not $ComfyRoot) {
+  $ComfyRoot = $machines | ForEach-Object { $_.Root } | Where-Object { Test-Path (Join-Path $_ "python_embeded\python.exe") } | Select-Object -First 1
+  if (-not $ComfyRoot -and -not $NoComfy) { throw "找不到 ComfyUI。請用 -ComfyRoot 指定資料夾，或加 -NoComfy。" }
+}
+if (-not $ComfyOutput) {
+  $ComfyOutput = $machines | Where-Object { $_.Root -eq $ComfyRoot } | ForEach-Object { $_.Output } | Select-Object -First 1
+}
 $repo = Split-Path -Parent $PSScriptRoot
 $bun = Join-Path $env:USERPROFILE ".bun\bin\bun.exe"
 if (-not (Test-Path $bun)) { throw "找不到 Bun：$bun。請先安裝 Bun 1.4.5（見 localStack\readme.md）。" }
@@ -20,9 +34,9 @@ if (-not $NoComfy) {
   if (Test-Port 8188) { Write-Host "ComfyUI 已在 8188 埠執行，略過。" }
   else {
     # 與 run_nvidia_gpu.bat 相同的啟動參數，但不帶最後的 pause。
-    Start-Process -FilePath (Join-Path $ComfyRoot "python_embeded\python.exe") `
-      -ArgumentList "-s", "ComfyUI\main.py", "--windows-standalone-build", "--output-directory", "E:\ComfyUI_Output" `
-      -WorkingDirectory $ComfyRoot
+    $comfyArgs = @("-s", "ComfyUI\main.py", "--windows-standalone-build")
+    if ($ComfyOutput) { $comfyArgs += "--output-directory", $ComfyOutput }
+    Start-Process -FilePath (Join-Path $ComfyRoot "python_embeded\python.exe") -ArgumentList $comfyArgs -WorkingDirectory $ComfyRoot
   }
 }
 

@@ -20,7 +20,7 @@ metadata:
 | 影片（高品質） | `comfyuiLocal` / `minimaxH3`（20 步，約慢 2 倍以上） | 只有使用者明確要求更好的畫質時才用 |
 | 音樂 | `comfyuiLocal` / `aceStep15Turbo`、`minimaxMusic3` | 見 localAudio 技能 |
 | 配音 | `qwenTtsLocal` | 見 localAudio 技能 |
-| 語言 | Ollama，預設 `qwen3.8:27b` | 使用者可在對話的模型選單改成其他本機模型 |
+| 語言 | Ollama：顯存 24 GB 的電腦用 Qwen3.8 27B（`qwen3.8:27b`），顯存 16 GB 的電腦以 `gemma4:12b` 為主 | 用供應商清單裡排第一的那一個；使用者可在對話的模型選單改成其他本機模型 |
 
 影片的解析度與時長在影片節點的「輸出設定」選單（摘要列顯示「比例 · 解析度 · 秒數」）；H3 解析度只有 `480p` 與 `768p`。
 
