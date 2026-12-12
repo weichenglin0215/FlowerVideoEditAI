@@ -1,8 +1,8 @@
 ---
 name: localModels
-description: 本機環境可用的模型與預設選擇（Ollama 語言模型、Z-Image 圖片、MiniMax-H3 影片、音樂、配音）。開新專案、向使用者確認模型與畫幅偏好、選圖片或影片模型與解析度、使用 askUser 提問時使用。
+description: 本機環境可用的模型與預設選擇（Ollama 語言模型、Z-Image／Qwen-Image-Edit／FLUX 3 Klein 圖片、MiniMax-H3 影片、音樂、配音）。開新專案、向使用者確認模型與畫幅偏好、選圖片或影片模型與解析度、使用 askUser 提問時使用。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   displayName: 本機模型選擇
   author: localStack
 ---
@@ -15,7 +15,9 @@ metadata:
 
 | 用途 | 供應商／模型 | 預設與取捨 |
 | --- | --- | --- |
-| 圖片 | `comfyuiLocal` / `zImageTurbo`（Z-Image Turbo） | 尺寸 `1K` 當預設，要大圖或細節再用 `2K`；只能文字生圖，不能接參考圖 |
+| 圖片 | `comfyuiLocal` / `zImageTurbo`（Z-Image Turbo） | 文字生圖的預設；尺寸 `1K` 當預設，要大圖或細節再用 `2K`；不能接參考圖 |
+| 圖片（參考圖） | `comfyuiLocal` / `qwenImageEdit2511`（Qwen-Image-Edit-2511） | 有參考圖時的預設（1–3 張）：組合角色、換姿勢、三視圖、多角度；寫法見 localImage3d 技能 |
+| 圖片（多參考圖） | `comfyuiLocal` / `flux3Klein`（FLUX 3 Image Klein） | 參考圖超過 3 張或要寫實照片風格時用（0–10 張） |
 | 影片 | `comfyuiLocal` / `minimaxH3Turbo`（8 步，快） | 預設用它；解析度預設 `480p`，定稿再用 `768p`；時長 4–15 秒 |
 | 影片（高品質） | `comfyuiLocal` / `minimaxH3`（20 步，約慢 2 倍以上） | 只有使用者明確要求更好的畫質時才用 |
 | 音樂 | `comfyuiLocal` / `aceStep15Turbo`、`minimaxMusic3` | 見 localAudio 技能 |

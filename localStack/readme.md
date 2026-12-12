@@ -5,7 +5,7 @@
 | 環節 | 本機方案 | 狀態 |
 | --- | --- | --- |
 | 文字／劇本 | Ollama `qwen3.8:27b`（OpenAI 相容介面） | 可用 |
-| 圖片 | ComfyUI + Z-Image Turbo（`providers/comfyuiLocal.ts`） | 可用，見第三節「圖片」 |
+| 圖片 | ComfyUI + Z-Image Turbo 文字生圖；Qwen-Image-Edit-2511、FLUX 3 Image Klein 參考圖編輯（`providers/comfyuiLocal.ts`） | 可用，見第三節「圖片」與「參考圖編輯」 |
 | 影片（含同步音訊） | ComfyUI + MiniMax-H3（`providers/comfyuiLocal.ts`） | 可用，見「驗證紀錄」 |
 | 字幕 | Toonflow 內建本機 Whisper 產生時間碼 → `qwen3.8:27b` 依劇本校正（`skills/localSubtitles`）→ 燒進畫面 | 可用，見第三節「字幕」 |
 | 配音 | Qwen3-TTS（獨立 Python 環境，`tts/qwenTtsServer.py` + `providers/qwenTtsLocal.ts`）：預設音色、聲音設計、複製聲音 | 可用，見第三節「配音與配樂」 |
@@ -19,7 +19,9 @@ localStack/
   readme.md                         # 本文件
   start.ps1                         # 一鍵啟動 ComfyUI、配音服務、Toonflow
   syncOllamaModels.ts               # 依 ollama list 重建 Toonflow 的 Ollama 模型清單
-  providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 Z-Image 圖片、MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
+  modelExtensionFaq.md              # 新增模型、LoRA、參考圖、自訂工作流的問答
+  aiSeriesTutorial.md               # 練習教學：照內建 AI 漫劇 SOP 用本機模型做第一集
+  providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 Z-Image、Qwen-Image-Edit、FLUX 3 Klein 圖片、MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
   providers/qwenTtsLocal.ts         # Toonflow 媒體供應商：呼叫本機 Qwen3-TTS 配音服務
   tools/local3d.tool.js             # Toonflow Agent 工具：本機 ComfyUI 跑 TRELLIS.2，圖片轉 GLB 3D 模型
   tts/qwenTtsServer.py              # Qwen3-TTS 本機服務（127.0.0.1:8190）
@@ -119,8 +121,19 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
    | | `vae` | `trellis_2_shape_vae_bf16.safetensors`、`trellis_2_texture_vae_bf16.safetensors` | 1.0 + 0.9 GB | 同上 |
    | | `clip_vision` | `dino_v3_vit_l.safetensors` | 1.1 GB | 同上 |
    | BiRefNet 去背 | `background_removal` | `birefnet.safetensors` | 0.4 GB | HuggingFace `Comfy-Org/BiRefNet` |
+   | Qwen-Image-Edit-2511 | `diffusion_models` | `qwen_image_edit_2511_int8_convrot.safetensors` | 20.5 GB | HuggingFace `Comfy-Org/Qwen-Image-Edit_ComfyUI` 的 `split_files/` |
+   | | `text_encoders` | `qwen_2.5_vl_7b_fp8_scaled.safetensors` | 9.4 GB | HuggingFace `Comfy-Org/HunyuanVideo_1.5_repackaged` 的 `split_files/` |
+   | | `vae` | `qwen_image_vae.safetensors` | 0.25 GB | HuggingFace `Comfy-Org/Qwen-Image_ComfyUI` 的 `split_files/` |
+   | | `loras` | `Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors` | 0.85 GB | HuggingFace `lightx2v/Qwen-Image-Edit-2511-Lightning` |
+   | | `loras` | `qwen-image-edit-2511-multiple-angles-lora.safetensors` | 0.3 GB | HuggingFace `fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA` |
+   | FLUX 3 Image Klein | `diffusion_models` | `flux3-image-klein-int8-convrot.safetensors`（蒸餾版） | 5.8 GB | HuggingFace `black-forest-labs/flux-3-image-klein-comfy`（要登入並同意授權，見下方） |
+   | | `text_encoders` | `qwen3vl_4b_int8_convrot.safetensors` | 4.9 GB | 同上 |
+   | | `text_encoders` | `qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors`（提示詞擴寫） | 6.7 GB | 同上 |
+   | | `vae` | `flux2-vae.safetensors` | 0.34 GB | 同上 |
 
-   授權：Z-Image 為 Apache 2.0；TRELLIS.2 為 MIT；BiRefNet 為 MIT。
+   授權：Z-Image 為 Apache 2.0；TRELLIS.2 為 MIT；BiRefNet 為 MIT；Qwen-Image-Edit 為 Apache 2.0；FLUX 3 Image Klein 為 FLUX Kommunity License。
+
+   FLUX 3 Klein 的庫有授權保護：先在瀏覽器登入 Hugging Face、打開 `black-forest-labs/flux-3-image-klein-comfy` 按同意，再到 Settings → Access Tokens 建一個 Read 權限的 token，執行 `huggingface-cli login` 貼上。之後用 `huggingface-cli download black-forest-labs/flux-3-image-klein-comfy <檔案路徑> --local-dir <暫存資料夾>` 下載，庫裡的資料夾結構與 ComfyUI 的 `models\` 相同，下載完搬過去即可。Qwen 的檔案不用登入，直接下載。
 
 10. 供應商與工具同步到 Toonflow（第一次或修改後）：
 
@@ -143,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 | 專案資料夾 | `E:\FlowerVideoEditAIRoot\FlowerVideoEditAI` |
 | ComfyUI | `E:\ComfyUI_windows_portable_Video`，由 0.24.0 更新到 0.47.2，輸出到 `D:\ComfyUI_Output`；`start.ps1` 會自動選到。更新前的 Python 套件清單在該資料夾的 `update\preUpdate_20261204_pipFreeze.txt`，程式碼備份分支是 `backup_branch_2026-12-04_09_37_39` |
 | Z-Image | 用另一套 ComfyUI（`E:\ComfyUI_windows_portable`）已有的檔案，在 `_Video` 的 `models\diffusion_models` 與 `models\text_encoders` 各建一個硬連結，不另佔空間。原因：模型在子資料夾，且 `extra_model_paths.yaml` 的 `models/clip/` 那行尾端有空格，讀不到 `qwen_3_4b` |
-| MiniMax-H3、ACE-Step、Music3、TRELLIS.2、BiRefNet | **尚未下載**（共約 78 GB），影片、音樂、3D 暫時不能用 |
+| MiniMax-H3、ACE-Step、Music3、TRELLIS.2、BiRefNet、Qwen-Image-Edit-2511、FLUX 3 Klein | **尚未下載**（共約 127 GB），影片、音樂、3D、參考圖編輯暫時不能用。16 GB 顯存跑 Qwen-Image-Edit int8（20.5 GB）會部分放在記憶體，速度未實測；FLUX 3 Klein 比較小，建議先裝它 |
 | 文字模型 | 以 `gemma4:12b` 為主（排在 `ollama` 供應商第一個，新瀏覽器預設選它）。電腦上既有的第三方 Qwen3.8 27B Q3 量化版與其他支援工具呼叫的模型也在清單裡，可在對話的模型選單切換；上下文 65536、最大輸出 16384 |
 | 字幕執行程式 | 預設下載來源失敗，改選 GitHub 來源後安裝成功 |
 
@@ -218,6 +231,29 @@ Copy-Item localStack\providers\comfyuiLocal.ts data\providers\comfyuiLocal.ts -F
 - 提示詞用完整的中文或英文句子描述主體、場景、光線、鏡頭與畫風；畫面上要出現的字用引號包起來。Turbo 沒有負面提示詞。
 - 角色要在各鏡頭長得一樣：每個鏡頭都貼上同一段固定的角色外觀描述，並固定種子。`localImage3d` 技能已經教 Agent 這樣寫。
 - 生成的圖片可以直接連到影片節點當首幀。
+- 要依參考圖畫（同一角色換動作、換衣服、三視圖），改用下一節的兩個模型。
+
+### 圖片：參考圖編輯（Qwen-Image-Edit-2511、FLUX 3 Image Klein）
+
+兩個模型都可以把參考圖連到「圖片生成」節點，用一句話說要怎麼改或怎麼組合。比例與尺寸（`1K`、`2K`）和 Z-Image 相同，預設照節點設定輸出；開啟「輸出尺寸跟第一張參考圖相同」則不看節點設定。
+
+| | Qwen-Image-Edit-2511（4 步） | FLUX 3 Image Klein（16 步） |
+| --- | --- | --- |
+| 參考圖 | 必須 1–3 張 | 0–10 張；不接就是純文字生圖 |
+| 提示詞 | 中文直接寫，用「圖1」「圖2」指參考圖 | 中文或英文；預設先用 Qwen3.5 9B 擴寫成詳細英文再生成（官方建議一定要開） |
+| 適合 | 頭部圖 + 衣著圖組合成角色、換姿勢、換視角、三視圖 | 多張參考圖組合、高解析、寫實照片風格 |
+| 模型設定 | Lightning 4 步（關掉改 40 步，慢約 10 倍）；多角度 LoRA | 提示詞擴寫開關 |
+
+**多角度 LoRA（Qwen）**：開啟後提示詞只寫視角，格式照 ComfyUI 的「Compose Camera Angle Prompt」節點：`<水平視角> <垂直角度> <景別>`，例如 `back view eye-level shot wide shot`、`left side view eye-level shot medium shot`。
+- 水平視角：`front view`、`front-right quarter view`、`right side view`、`back-right quarter view`、`back view`、`back-left quarter view`、`left side view`、`front-left quarter view`
+- 垂直角度：`low-angle shot`、`eye-level shot`、`elevated shot`、`high-angle shot`
+- 景別：`wide shot`、`medium shot`、`close-up`
+
+建議同時開「輸出尺寸跟第一張參考圖相同」，畫面比例才會和原圖一致。
+
+**三視圖**：不開多角度 LoRA，比例選 16:9，提示詞寫「把圖1的角色畫成角色設定三視圖：由左到右依序是正面、正側面、背面三個全身站姿並排，同一個人、同一套服裝，純白背景」。
+
+**建議的角色定妝流程**：Z-Image 生頭部特寫與衣著平鋪圖（純白背景）→ Qwen「讓圖1的女生穿上圖2的整套服裝，全身站姿」→ 用這張全身圖做三視圖與各角度 → 之後每個鏡頭的首幀都用 Qwen 或 FLUX 拿全身圖當參考來畫，再交給 H3。
 
 ### 3D：TRELLIS.2 與白模預演
 
@@ -392,13 +428,24 @@ git push
 | `imageTo3d`：澆水壺圖片轉 3D | 119 秒完成；50000 面、2048 貼圖（顏色、金屬度／粗糙度、法線）、8.8 MB 的自包含 GLB；完成後 ComfyUI 釋放顯存（回到 2.5 GB） |
 | Agent 一句話完成「做成 3D → 新增白模預演節點 → 匯入」 | 成功：Agent 呼叫 `imageTo3d`、`addNode`、白模預演的 `editorImportModel`，場景中的澆水壺形狀、顏色、陰影正常 |
 
-尚未實測：標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）、多段台詞的長影片字幕、英文對白、有歌詞的歌曲、多鏡頭「拼接影片」後再加配樂；Z-Image 首幀直接接 H3 影片；人物全身圖轉 3D。
+參考圖編輯（2026-12-13，同一台機器，ComfyUI 0.46.4；直接呼叫 provider 的 `generateImage`，還沒從 Toonflow 畫布實際操作）：
+
+| 測試 | 結果 |
+| --- | --- |
+| Z-Image 生頭部特寫與衣著平鋪圖（國漫、純白背景） | 各約 10 秒 |
+| Qwen：「讓圖1的女生穿上圖2的整套服裝，全身站姿」，3:4 | 23 秒（含第一次載入）；臉、低馬尾、齊瀏海、墨綠交領短襖、腰帶與銅鑰匙都保留 |
+| Qwen 多角度 LoRA：`back view eye-level shot wide shot`、`left side view …`，跟第一張圖同尺寸 | 16 秒、13 秒；背面與側面的髮型、服裝一致 |
+| Qwen 三視圖，16:9 | 21 秒；正面、正側面、背面三個全身站姿並排，同一人同一套衣服 |
+| FLUX 3 Klein 純文字生圖，16:9，擴寫開與關 | 約 12 秒；開擴寫時中文短提示也能畫出細節豐富的場景（當鋪、天平、銅鎖） |
+| FLUX 3 Klein 拿全身定妝圖當參考，畫「站在當鋪櫃台後拿銅鎖」 | 約 12 秒；服裝顏色與款式保留，臉與髮型接近但不如 Qwen 一致 |
+
+尚未實測：在 Toonflow 畫布用參考圖編輯模型（連線、模型設定的開關）、Qwen 關閉 Lightning 的 40 步、FLUX 超過 1 張參考圖；標準 20 步模型、只有尾幀／首尾幀模式、5 秒以上的時長、直式比例、Toonflow 重啟後的任務恢復（`resumeTask`）、多段台詞的長影片字幕、英文對白、有歌詞的歌曲、多鏡頭「拼接影片」後再加配樂；Z-Image 首幀直接接 H3 影片；人物全身圖轉 3D。
 
 ### 使用提示
 
 - **台詞要用 `<d>` 格式**：見「H3 的對白寫法」。寫錯格式時，H3 可能不念台詞，或把台詞畫成畫面字幕。
 - **字幕樣式**：「加入字幕」用預設字型與大小。想改字型、大小、位置，把 SRT 轉成 ASS 字幕檔再用「本機檔案」選入。
-- **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀；用 Z-Image 做首幀時，每鏡貼同一段角色外觀描述並固定種子。
+- **跨鏡頭角色一致**：純文字生成每個鏡頭的人物都會不同。要讓同一角色延續，用「首幀」模式，把角色圖或上一鏡的最後一幀當首幀；最穩的做法是先做角色全身定妝圖，每個鏡頭的首幀都用 Qwen-Image-Edit 或 FLUX 3 Klein 拿它當參考圖來畫；只用 Z-Image 時，每鏡貼同一段角色外觀描述並固定種子。
 - **速度**：先用 480p + Turbo 試構圖，滿意再用 768p 出片。
 
 ## 六、疑難排解
@@ -422,7 +469,9 @@ git push
 | 純音樂卻出現人聲 | 描述裡加上 `instrumental, no vocals`，歌詞欄保持空白 |
 | 配樂混進影片後幾乎聽不到 | 「加入配音或配樂」改用「正常音量」，或在「微調參數」把音量調到 150–200%；H3 原聲很大聲 |
 | 音樂選了 WAV 卻得到 FLAC | 正常：ComfyUI 沒有 WAV 存檔節點，FLAC 是無損格式，可直接用 |
-| 圖片生成失敗：「不支援參考圖或遮罩」 | Z-Image Turbo 只能文字生圖，把連到圖片生成節點的參考圖拿掉，或退出局部重繪 |
+| 圖片生成失敗：「不支援參考圖」或「不支援遮罩」 | Z-Image Turbo 只能文字生圖，要用參考圖請改選 Qwen-Image-Edit-2511 或 FLUX 3 Image Klein；本機三個圖片模型都不支援局部重繪的遮罩 |
+| Qwen 生成失敗：「需要至少 1 張參考圖」 | Qwen-Image-Edit 是編輯模型，一定要連參考圖；純文字生圖用 Z-Image 或 FLUX 3 Klein |
+| 多角度 LoRA 轉出來的視角不對 | 提示詞只寫視角那一串英文（見「參考圖編輯」），不要加其他描述 |
 | 圖片裡的中文字寫錯 | Z-Image 偶爾會寫錯中文字；字少一點、換種子重生，或之後用剪輯工具加字 |
 | Agent 說沒有 `imageTo3d` 工具 | 確認 `data\tools\local3d.tool.js` 存在，設定 → 工具裡「本機 3D（TRELLIS.2）」有啟用，再開一個新對話 |
 | 3D 模型缺一塊或黏到背景 | 換一張背景單純、主體完整不被裁切的圖；人物用全身站姿 |
@@ -430,5 +479,4 @@ git push
 
 ## 七、後續可擴充（尚未實作）
 
-- **參考圖生圖（角色一致）**：Z-Image Turbo 只能文字生圖。要「照這個角色畫新鏡頭」需要圖片編輯模型（例如 Qwen-Image-Edit），可用同樣方式加進 `comfyuiLocal.ts`。
 - **3D 角色動作**：TRELLIS.2 產生的是靜態模型；要讓角色在白模預演裡做動作，需要另外綁骨架。

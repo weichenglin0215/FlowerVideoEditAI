@@ -1,4 +1,4 @@
-// 本機 ComfyUI 媒體供應商：Z-Image Turbo 圖片；MiniMax-H3 有聲影片；ACE-Step 1.5、MiniMax Music3 音樂。
+// 本機 ComfyUI 媒體供應商：Z-Image Turbo、Qwen-Image-Edit-2511、FLUX 3 Image Klein 圖片；MiniMax-H3 有聲影片；ACE-Step 1.5、MiniMax Music3 音樂。
 // 安裝方式見 localStack/readme.md；此檔案只在本專案（FlowerVideoEditAI）的 main 分支維護，不修改上游原始碼。
 // 執行環境是 Toonflow 的供應商沙箱：不能 import，也沒有 FormData、crypto、process。
 
@@ -86,10 +86,25 @@ const musicFiles = {
   minimaxMusic3: { unet: "minimax_music3_dit_int8_convrot.safetensors", clip: "minimax_music3_text_encoder_pruned_int8_convrot.safetensors", vae: "minimax_music3_dav.safetensors" },
 };
 
-// 圖片模型檔名與官方範本 image_z_image_turbo 相同。
+// 圖片模型檔名與官方範本相同：image_z_image_turbo、image_qwen_image_edit_2511_int8、template_qwen_multiangle、image_flux3_klein_distilled_*。
 const imageFiles = {
   zImageTurbo: { unet: "z_image_turbo_bf16.safetensors", clip: "qwen_3_4b.safetensors", vae: "ae.safetensors" },
+  qwenImageEdit2511: {
+    unet: "qwen_image_edit_2511_int8_convrot.safetensors", clip: "qwen_2.5_vl_7b_fp8_scaled.safetensors", vae: "qwen_image_vae.safetensors",
+    lightning: "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", angles: "qwen-image-edit-2511-multiple-angles-lora.safetensors",
+  },
+  flux3Klein: {
+    unet: "flux3-image-klein-int8-convrot.safetensors", clip: "qwen3vl_4b_int8_convrot.safetensors", vae: "flux2-vae.safetensors",
+    upsampler: "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
+  },
 };
+
+// TextEncodeQwenImageEditPlus 只有 image1–image3；FLUX 3 Klein 官方說明最多 10 張參考圖。
+const maxReferences: Record<string, number> = { zImageTurbo: 0, qwenImageEdit2511: 3, flux3Klein: 10 };
+
+// FLUX 3 Klein 官方範本的提示詞擴寫系統提示（逐字取自 image_flux3_klein_distilled_t2i / _image_edit）；官方說明一定要擴寫，直接給短提示品質明顯較差。
+const fluxT2iSystemPrompt = "You are the prompt upsampler of a text-to-image model. Expand the user's short request into ONE detailed, self-contained caption: the exact text the image model receives. Output only the caption, with no greetings, explanations, refusals, questions, Markdown, headings, JSON, coordinates, ids or angle-bracket tokens, and no quotes around it. If the input is not clearly an image request, caption a visualization of its concept. The request may begin with a \"TARGET CANVAS: W:H\" line: compose for that canvas (wide spreads content sideways, tall stacks it) and never mention the ratio or the canvas.\n\nFidelity and planning: keep every explicit subject, attribute, count, spatial constraint, style cue and piece of wording; never contradict, substitute, drop or narrow the request, and keep an abstract concept abstract. Decide everything left open as ONE concrete, consistent plan; never offer alternatives or hedge. Never re-express a stated constraint through another mechanism; add camera optics (depth of field, bokeh, blur) only when asked for or implied. Without a stated style, plan an actual photograph and open with the medium convention (\"Full-color outdoor photograph, ...\", \"Full-color indoor photograph, ...\", \"Studio photograph, ...\", \"Close-up photograph, ...\"); keep \"Photorealistic\" for renders, and turn \"photorealistic\" or \"realistic\" requests for photos into the photograph convention. Give a photograph a few ordinary, non-ideal specifics drawn from the scene's own objects instead of the stock-photo ideal. Do not invent names, brands, logos or celebrities; keep user-named ones. A long request keeps its content but not its wording: drop appraisal and sales vocabulary, turn moods into observable physical facts, and add only new concrete content with positions. Time of day is lighting, not rendered text.\n\nCaption format: one continuous prose block in the generative voice, never \"this image shows\", \"we can see\" or \"is visible\". Lead with medium and style, then scene, lighting and camera, then the subjects with concrete colors, materials and state. Every person in focus gets an observable profile: ethnicity, gender, age range, skin tone (\"fair skin\", \"brown skin\"), hair and clothing. Make the layout reconstructable from words: frame-relative positions (frame-left, frame-right, upper, lower, foreground, midground, background), sentence-initial anchors (\"On the left, ...\", \"In the background, ...\"), relations (holds, faces, behind) and a consistent order; describe up to about ten instances one by one, beyond that give the exact count and arrangement. Out-of-focus or distant planes are shapes, colors and silhouettes, never identities or readable text, and the background takes about a sixth of the caption. Be definite: no hedging adverbs, no quality or emotion judgments, no closing sentence about mood; state negations as what is present. Rendered text: transcribe every wording verbatim inside double quotes in its original language and script, keep the line breaks of multi-line text, and give its typography, color and placement; author concrete, domain-correct wording when the request needs text it does not supply, and name canonical structures (calendar, keyboard, periodic table) exactly with their full layout. All prose is English; only quoted text keeps its language. Typical length is 100 to 350 words, more for complex scenes.\n\nOutput only the caption.\n";
+const fluxEditSystemPrompt = "You are the prompt upsampler of an image-editing model. You see the reference image(s), attached in order (the first image, the second image, ...), and the user's short request. Expand it into ONE detailed, self-contained instruction: the caption the editing model receives together with the same images. Output only the instruction as one continuous English prose block, with no greetings, explanations, Markdown, JSON, coordinates, ids or angle-bracket tokens. Read a vague or conversational request as the most plausible edit of the supplied images.\n\nPick the voice by task shape. When one reference stays and gets bounded changes, write an imperative editing instruction on it (\"Remove the ...\", \"Change the ... to ...\", \"Zoom in on ...\"); a whole-image transformation opens with its scope (\"Convert the entire image into ...\", \"Apply a ... filter over the entire scene\", \"Horizontally flip the entire image so that ...\", \"Shift the camera viewpoint to ...\", then where the major elements should now be). When the references are drawn into a newly composed frame (combining subjects, a new scene, a garment, object or style donor), write a generation request (\"Create a photograph of ...\", \"Create an anime-style illustration of ...\", \"Generate a new image featuring ...\") that says what to take from each image, by ordinal, and what is newly generated.\n\nKeep every explicit edit, constraint, count, position, style cue and piece of wording, and decide what is left open as one concrete plan. Ground everything in what is actually visible: identify each referent unambiguously by its real appearance, never mention content that is not there, and use every image the user attached. State every end state concretely (which color, how large, which pose, which material) and give new content enough appearance to be generated. Cover the knock-on effects of the change (shadows, reflections, occlusion, perspective, scale, lighting) and say what fills a removed region. A zoom-in names what stays in frame and which neighbors are cropped out; an outpainting continues the scene in the same medium. Describe the change, not the whole scene, and close an editing instruction with one compact clause naming what stays unchanged; transferred people keep their identity, face and accessories unless asked otherwise. Transcribe on-image text verbatim in its original language inside double quotes, with line breaks as \\n, and match the original font, size and color when replacing it. Name recognizable public figures, brands and landmarks you can see. Directions are frame-relative; use no evaluative or quality words. Typical length is 50 to 150 words.\n\nOutput only the instruction.";
 
 // Z-Image 以約 1 MP 訓練；2K 取 1.5 倍邊長（約 2.4 MP，16:9 = 2048x1152）。邊長取 16 的倍數。
 const imageEdges: Record<string, number> = { "1K": 1024, "2K": 1536 };
@@ -178,7 +193,7 @@ async function readInput(ctx: Context, input: MediaInput, signal: AbortSignal) {
 // ComfyUI /upload/image 需要 multipart；沙箱沒有 FormData，手動組出請求本文。
 async function uploadImage(ctx: Context, comfyUrl: string, input: MediaInput, signal: AbortSignal) {
   const { bytes, mimeType } = await readInput(ctx, input, signal);
-  if (!mimeType.startsWith("image/")) throw new Error(`首尾幀必須是圖片，收到 ${mimeType}`);
+  if (!mimeType.startsWith("image/")) throw new Error(`首尾幀與參考圖必須是圖片，收到 ${mimeType}`);
   const extension = mimeType.includes("png") ? "png" : mimeType.includes("webp") ? "webp" : "jpg";
   // ACT: 以內容雜湊命名；ComfyUI 遇同名同內容會沿用、不同內容會自動改名，不會覆蓋使用者的檔案。
   const fileName = `toonflow_${String(ctx.tool.hash(bytes))}.${extension}`;
@@ -342,6 +357,120 @@ function buildImageGraph(request: ImageRequest, count: number, prefix: string) {
   } as Record<string, GraphNode>;
 }
 
+// 「跟第一張參考圖同尺寸」時沿用參考圖的潛空間；一次要多張就複製成批次。
+function repeatLatent(graph: Record<string, GraphNode>, source: [string, number], count: number): [string, number] {
+  if (count <= 1) return source;
+  graph.repeat = { class_type: "RepeatLatentBatch", inputs: { samples: source, amount: count } };
+  return ["repeat", 0];
+}
+
+// 與官方範本 image_qwen_image_edit_2511_int8 相同：AuraFlow shift 3.1 → CFGNorm → Lightning 4 步（cfg 1）；關閉 Lightning 為 40 步 cfg 4。
+// 多角度 LoRA 依 template_qwen_multiangle 接在 UNET 之後、shift 之前。
+function buildQwenEditGraph(request: ImageRequest, images: string[], count: number, prefix: string) {
+  const files = imageFiles.qwenImageEdit2511;
+  const lightning = request.other?.lightning !== false;
+  const matchFirst = request.other?.matchFirstImage === true;
+  const graph: Record<string, GraphNode> = {
+    unet: { class_type: "UNETLoader", inputs: { unet_name: files.unet, weight_dtype: "default" } },
+    clip: { class_type: "CLIPLoader", inputs: { clip_name: files.clip, type: "qwen_image", device: "default" } },
+    vae: { class_type: "VAELoader", inputs: { vae_name: files.vae } },
+  };
+  let model: [string, number] = ["unet", 0];
+  if (request.other?.angles === true) {
+    graph.angles = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: files.angles, strength_model: 1 } };
+    model = ["angles", 0];
+  }
+  graph.shift = { class_type: "ModelSamplingAuraFlow", inputs: { model, shift: 3.1 } };
+  graph.cfgNorm = { class_type: "CFGNorm", inputs: { model: ["shift", 0], strength: 1 } };
+  model = ["cfgNorm", 0];
+  if (lightning) {
+    graph.lightning = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: files.lightning, strength_model: 1 } };
+    model = ["lightning", 0];
+  }
+  const refs: Record<string, [string, number]> = {};
+  images.forEach((name, index) => {
+    graph[`image${index + 1}`] = { class_type: "LoadImage", inputs: { image: name } };
+    refs[`image${index + 1}`] = [`image${index + 1}`, 0];
+  });
+  graph.text = { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["clip", 0], vae: ["vae", 0], prompt: request.prompt, ...refs } };
+  graph.negativeText = { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["clip", 0], vae: ["vae", 0], prompt: "", ...refs } };
+  graph.positive = { class_type: "FluxKontextMultiReferenceLatentMethod", inputs: { conditioning: ["text", 0], reference_latents_method: "index_timestep_zero" } };
+  graph.negative = { class_type: "FluxKontextMultiReferenceLatentMethod", inputs: { conditioning: ["negativeText", 0], reference_latents_method: "index_timestep_zero" } };
+  let latent: [string, number];
+  if (matchFirst) {
+    graph.scaled = { class_type: "FluxKontextImageScale", inputs: { image: ["image1", 0] } };
+    graph.encoded = { class_type: "VAEEncode", inputs: { pixels: ["scaled", 0], vae: ["vae", 0] } };
+    latent = repeatLatent(graph, ["encoded", 0], count);
+  } else {
+    const { width, height } = getImageSize(request.size ?? "1K", request.ratio ?? "16:9");
+    graph.latent = { class_type: "EmptySD3LatentImage", inputs: { width, height, batch_size: count } };
+    latent = ["latent", 0];
+  }
+  graph.sample = { class_type: "KSampler", inputs: {
+    model, seed: getSeed(request.other), steps: lightning ? 4 : 40, cfg: lightning ? 1 : 4, sampler_name: "euler", scheduler: "simple",
+    positive: ["positive", 0], negative: ["negative", 0], latent_image: latent, denoise: 1,
+  } };
+  graph.decode = { class_type: "VAEDecode", inputs: { samples: ["sample", 0], vae: ["vae", 0] } };
+  graph.save = { class_type: "SaveImage", inputs: { images: ["decode", 0], filename_prefix: prefix } };
+  return graph;
+}
+
+// 與官方範本 image_flux3_klein_distilled_t2i / _image_edit 相同：先用 Qwen3.5 9B 擴寫提示詞，再 16 步 euler、cfg 1；
+// 參考圖同時加到正負面條件，每張縮到約 1 MP。
+function buildFluxKleinGraph(request: ImageRequest, images: string[], count: number, prefix: string) {
+  const files = imageFiles.flux3Klein;
+  const { width, height } = getImageSize(request.size ?? "1K", request.ratio ?? "16:9");
+  const graph: Record<string, GraphNode> = {
+    unet: { class_type: "UNETLoader", inputs: { unet_name: files.unet, weight_dtype: "default" } },
+    clip: { class_type: "CLIPLoader", inputs: { clip_name: files.clip, type: "flux3", device: "default" } },
+    vae: { class_type: "VAELoader", inputs: { vae_name: files.vae } },
+  };
+  images.forEach((name, index) => { graph[`image${index}`] = { class_type: "LoadImage", inputs: { image: name } }; });
+  let prompt: string | [string, number] = request.prompt;
+  if (request.other?.upsample !== false) {
+    const upsampleImages: Record<string, [string, number]> = {};
+    images.forEach((_, index) => { upsampleImages[`images.image${index + 1}`] = [`image${index}`, 0]; });
+    graph.upsamplerClip = { class_type: "CLIPLoader", inputs: { clip_name: files.upsampler, type: "flux3", device: "default" } };
+    // 文字生圖時照系統提示的約定，在第一行告訴擴寫模型畫布比例。
+    graph.upsample = { class_type: "TextGenerateV2", inputs: {
+      clip: ["upsamplerClip", 0], prompt: images.length ? request.prompt : `TARGET CANVAS: ${request.ratio ?? "16:9"}\n${request.prompt}`,
+      ...upsampleImages, max_length: 3584, sampling_mode: "on",
+      "sampling_mode.temperature": 1, "sampling_mode.top_k": 1, "sampling_mode.top_p": 0.95, "sampling_mode.min_p": 0,
+      "sampling_mode.repetition_penalty": 1.05, "sampling_mode.presence_penalty": images.length ? 0 : 1.5, "sampling_mode.seed": 0,
+      thinking: false, use_default_template: true, mtp: "off",
+      system_prompt: images.length ? fluxEditSystemPrompt : fluxT2iSystemPrompt,
+    } };
+    prompt = ["upsample", 0];
+  }
+  graph.text = { class_type: "CLIPTextEncode", inputs: { clip: ["clip", 0], text: prompt } };
+  graph.negativeText = { class_type: "ConditioningZeroOut", inputs: { conditioning: ["text", 0] } };
+  let positive: [string, number] = ["text", 0];
+  let negative: [string, number] = ["negativeText", 0];
+  let latent: [string, number];
+  if (images.length) {
+    const refs: Record<string, [string, number]> = {};
+    images.forEach((_, index) => { refs[`images.image${index}`] = [`image${index}`, 0]; });
+    graph.reference = { class_type: "ReferenceMultiLatent", inputs: {
+      positive, negative, vae: ["vae", 0], resolution: "resize", "resolution.megapixels": 1, ...refs,
+    } };
+    positive = ["reference", 0];
+    negative = ["reference", 1];
+  }
+  if (images.length && request.other?.matchFirstImage === true) {
+    latent = repeatLatent(graph, ["reference", 2], count);
+  } else {
+    graph.latent = { class_type: "EmptyFlux2LatentImage", inputs: { width, height, batch_size: count } };
+    latent = ["latent", 0];
+  }
+  graph.sample = { class_type: "KSampler", inputs: {
+    model: ["unet", 0], seed: getSeed(request.other), steps: 16, cfg: 1, sampler_name: "euler", scheduler: "simple",
+    positive, negative, latent_image: latent, denoise: 1,
+  } };
+  graph.decode = { class_type: "VAEDecode", inputs: { samples: ["sample", 0], vae: ["vae", 0] } };
+  graph.save = { class_type: "SaveImage", inputs: { images: ["decode", 0], filename_prefix: prefix } };
+  return graph;
+}
+
 async function cancelPrompt(ctx: Context, comfyUrl: string, promptId: string) {
   // 取消後 tool.fetch 會直接拋錯，只能用宿主的原始 fetch；沒有就說明遠端可能仍在執行。
   const rawFetch = ctx.queryFetch;
@@ -449,8 +578,8 @@ async function runGraph(ctx: Context, comfyUrl: string, graph: Record<string, Gr
 export default {
   id: "comfyuiLocal",
   label: "本機 ComfyUI（圖片、H3 影片、音樂）",
-  version: "2.2.0",
-  readme: "透過本機 ComfyUI 執行 Z-Image Turbo 產生圖片、MiniMax-H3 產生有聲影片，以及 ACE-Step 1.5、MiniMax Music3 產生音樂。需要 ComfyUI 0.46 以上與對應的模型檔（見 localStack/readme.md）。生成前會請 Ollama 卸載語言模型以釋放顯存，完成後（佇列清空時）會請 ComfyUI 卸載模型。音樂的文字框寫曲風與配器，歌詞與長度在模型設定；選 MP3 輸出 MP3，其他格式一律輸出無損 FLAC。",
+  version: "2.3.0",
+  readme: "透過本機 ComfyUI 執行 Z-Image Turbo 產生圖片、Qwen-Image-Edit-2511 與 FLUX 3 Image Klein 依參考圖編輯或組合圖片（例如頭部加衣著、三視圖）、MiniMax-H3 產生有聲影片，以及 ACE-Step 1.5、MiniMax Music3 產生音樂。需要 ComfyUI 0.46 以上與對應的模型檔（見 localStack/readme.md）。生成前會請 Ollama 卸載語言模型以釋放顯存，完成後（佇列清空時）會請 ComfyUI 卸載模型。音樂的文字框寫曲風與配器，歌詞與長度在模型設定；選 MP3 輸出 MP3，其他格式一律輸出無損 FLAC。",
   rules: [
     { type: "input", field: "comfyUrl", title: "ComfyUI 位址", value: "http://127.0.0.1:8188" },
     { type: "input", field: "ollamaUrl", title: "Ollama 位址（生成前卸載語言模型；留空則不處理）", value: "http://127.0.0.1:11434" },
@@ -470,6 +599,33 @@ export default {
       imageSizes: ["1K", "2K"],
       imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
       rules: [{ type: "inputNumber", field: "seed", title: "種子（-1 為隨機）", value: -1 }],
+    },
+    {
+      id: "qwenImageEdit2511",
+      label: "Qwen-Image-Edit-2511 參考圖編輯（4 步，本機）",
+      type: "image",
+      mode: ["singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+      rules: [
+        { type: "inputNumber", field: "seed", title: "種子（-1 為隨機）", value: -1 },
+        { type: "switch", field: "lightning", title: "Lightning 4 步（關閉改用 40 步，慢約 10 倍）", value: true },
+        { type: "switch", field: "angles", title: "多角度 LoRA（提示詞寫 front view／left side view／back view 等視角）", value: false },
+        { type: "switch", field: "matchFirstImage", title: "輸出尺寸跟第一張參考圖相同（不看節點的比例與尺寸）", value: false },
+      ],
+    },
+    {
+      id: "flux3Klein",
+      label: "FLUX 3 Image Klein 生圖與參考圖編輯（16 步，本機）",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+      rules: [
+        { type: "inputNumber", field: "seed", title: "種子（-1 為隨機）", value: -1 },
+        { type: "switch", field: "upsample", title: "先用 Qwen3.5 9B 擴寫提示詞（官方建議開啟）", value: true },
+        { type: "switch", field: "matchFirstImage", title: "輸出尺寸跟第一張參考圖相同（不看節點的比例與尺寸）", value: false },
+      ],
     },
     {
       id: "minimaxH3Turbo",
@@ -519,14 +675,26 @@ export default {
     this.signal?.throwIfAborted();
     if (!Object.hasOwn(imageFiles, request.model)) throw new Error(`未知的模型：${request.model}`);
     if (!request.prompt?.trim()) throw new Error("請輸入圖片提示詞");
-    if (request.images?.length || request.mask) throw new Error("Z-Image Turbo 只能用文字生成圖片，不支援參考圖或遮罩，請移除連線");
+    if (request.mask) throw new Error("本機圖片模型不支援遮罩，請移除遮罩連線");
+    const references = request.images ?? [];
+    const limit = maxReferences[request.model] ?? 0;
+    if (references.length > limit) {
+      throw new Error(limit ? `${request.model} 最多接 ${limit} 張參考圖，目前 ${references.length} 張` : "Z-Image Turbo 只能用文字生成圖片，不支援參考圖；要用參考圖請改選 Qwen-Image-Edit-2511 或 FLUX 3 Image Klein");
+    }
+    if (request.model === "qwenImageEdit2511" && !references.length) throw new Error("Qwen-Image-Edit-2511 需要至少 1 張參考圖；純文字生圖請用 Z-Image Turbo 或 FLUX 3 Image Klein");
     const count = request.n ?? 1;
     if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error("一次可生成 1–4 張圖片");
     const comfyUrl = getBaseUrl(this.config.comfyUrl, "ComfyUI ");
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60000), ...(this.signal ? [this.signal] : [])]);
 
     await releaseOllama(this, signal);
-    return runGraph(this, comfyUrl, buildImageGraph(request, count, getPrefix(this, request.model)), request.model, signal);
+    const images: string[] = [];
+    for (const reference of references) images.push(await uploadImage(this, comfyUrl, reference, signal));
+    const prefix = getPrefix(this, request.model);
+    const graph = request.model === "qwenImageEdit2511" ? buildQwenEditGraph(request, images, count, prefix)
+      : request.model === "flux3Klein" ? buildFluxKleinGraph(request, images, count, prefix)
+      : buildImageGraph(request, count, prefix);
+    return runGraph(this, comfyUrl, graph, request.model, signal);
   },
   async generateVideo(this: Context, request: VideoRequest): Promise<MediaAsset[]> {
     this.signal?.throwIfAborted();

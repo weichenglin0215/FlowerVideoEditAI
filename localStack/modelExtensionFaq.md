@@ -32,7 +32,7 @@
    - 圖片要寫 `imageSizes`、`imageRatios`。
    - 影片要寫 `mode`、`durationResolutionMap`。
 2. 在檔名表（`imageFiles`、`musicFiles` 那類）加上模型檔名。
-3. 照 API JSON 寫一個工作流產生函式。`buildImageGraph` 目前寫死只用 Z-Image，要改成依模型分支。
+3. 照 API JSON 寫一個工作流產生函式。圖片已經依模型分支（`buildImageGraph`、`buildQwenEditGraph`、`buildFluxKleinGraph`），新模型照這幾個函式再加一個，並在 `generateImage` 裡分派。ComfyUI 官方範本在 `python_embeded\Lib\site-packages\comfyui_workflow_templates_json\templates\`，可以直接讀節點與參數。
 4. 同步到 Toonflow（或到「設定 → 媒體模型」貼上新程式碼）：
 
    ```powershell
@@ -47,7 +47,7 @@
 
 ### 目前狀況
 
-只有一個 LoRA：H3 Turbo 的 8 步 LoRA（`minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`），寫死在程式裡。介面上沒有地方選 LoRA。
+裝了三個 LoRA，都寫死在程式裡：H3 Turbo 的 8 步 LoRA、Qwen-Image-Edit 的 Lightning 4 步 LoRA，以及 Qwen 的多角度 LoRA（模型設定裡有開關）。介面上沒有地方選其他 LoRA。
 
 ### 怎麼挑
 
@@ -74,16 +74,20 @@
 
 ## 3. 哪些模型能用頭部和衣著當參考？
 
-### 目前裝的模型都不行
+### 已經裝好（2026-12-13）
 
-- **Z-Image Turbo** 只能文字生圖。接參考圖會被程式擋下來，顯示「不支援參考圖或遮罩」。
-- **MiniMax-H3** 只接受首幀和尾幀，不能另外給參考圖。
+- **Qwen-Image-Edit-2511**（1–3 張參考圖）和 **FLUX 3 Image Klein**（0–10 張）都已經接進 Toonflow，用法見 `readme.md` 第三節「參考圖編輯」。
+- 實測：Z-Image 生的頭部特寫加衣著平鋪圖，Qwen 23 秒組合成全身圖，臉、髮型、服裝細節（銅鑰匙、腰帶）都保留；三視圖 21 秒；多角度 LoRA 轉背面、側面各約 15 秒。
+- **Z-Image Turbo** 仍然只能文字生圖；**MiniMax-H3** 仍然只接受首幀和尾幀。
+
+### 當初比較過的本機模型
 
 ### 可以考慮的本機模型
 
 | 類型 | 模型 | 說明 |
 | --- | --- | --- |
-| 圖片 | **Qwen-Image-Edit-2511** | 一次可給 1–3 張參考圖。有人用「角色圖＋衣服圖」換裝，角色一致性高。ComfyUI 原生支援，有官方範本，4090 跑得動。**最推薦** |
+| 圖片 | **Qwen-Image-Edit-2511** | 一次可給 1–3 張參考圖。有人用「角色圖＋衣服圖」換裝，角色一致性高。ComfyUI 原生支援，有官方範本，4090 跑得動。**已安裝** |
+| 圖片 | FLUX 3 Image Klein | 5.6B，最多 10 張參考圖，int8 版只要 5.8 GB。**已安裝** |
 | 圖片 | FLUX.2 dev | 官方說最多可給 10 張參考圖。模型很大，4090 要把部分模型放到記憶體才跑得動，速度較慢 |
 | 影片 | Phantom-Wan 14B | 最多 4 張參考圖。要先裝 Kijai 的 WanVideoWrapper 自訂節點。底層是 Wan 2.1，沒有聲音 |
 | 影片 | Wan2.1 VACE（含 Phantom 混合版） | 社群提供的工作流，品質沒有正式文件可以確認 |
@@ -93,7 +97,7 @@
 1. 頭部圖＋衣著圖 → Qwen-Image-Edit-2511，合成一張角色全身圖。
 2. 把全身圖當 H3 的首幀 → 產生影片。
 
-這樣能沿用現在的 H3 影片和配音。Toonflow 的圖片節點本來就能接參考圖，所以只要改 provider。
+這樣能沿用現在的 H3 影片和配音。Toonflow 的圖片節點本來就能接參考圖，所以只改了 provider。
 
 ---
 
