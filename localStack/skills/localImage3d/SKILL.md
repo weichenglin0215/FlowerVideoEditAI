@@ -45,8 +45,8 @@ metadata:
 - FLUX：`upsample`（預設 `true`，先擴寫提示詞；不要關閉）。
 
 提示詞寫法：
-- 用一句話說要怎麼改或怎麼組合，用「圖1」「圖2」指連線順序的參考圖，並說明哪些要保留。例：`讓圖1的女生穿上圖2的整套服裝，全身站姿，正面，雙手自然垂放，保持圖1的臉、髮型與國漫畫風，純白背景`。
-- **三視圖**：Qwen、比例 `16:9`、不開 `angles`：`把圖1的角色畫成角色設定三視圖：由左到右依序是正面、正側面、背面三個全身站姿並排，同一個人、同一套服裝，純白背景`。
+- 用一句話說要怎麼改或怎麼組合，用 `{{ref N}}`（照畫布技能核對實際引用順序）指參考圖，並說明哪些要保留。供應商會把它換成模型的稱呼（Qwen 是「圖N」，FLUX 是 image N）。例：`讓 {{ref 1}} 的女生穿上 {{ref 2}} 的整套服裝，全身站姿，正面，雙手自然垂放，保持 {{ref 1}} 的臉、髮型與國漫畫風，純白背景`。
+- **三視圖**：Qwen、比例 `16:9`、不開 `angles`：`把 {{ref 1}} 的角色畫成角色設定三視圖：由左到右依序是正面、正側面、背面三個全身站姿並排，同一個人、同一套服裝，純白背景`。
 - **單一視角**：Qwen 設 `angles: true` 與 `matchFirstImage: true`，提示詞**只寫**英文視角，格式 `<水平> <垂直> <景別>`：
   - 水平：`front view`、`front-right quarter view`、`right side view`、`back-right quarter view`、`back view`、`back-left quarter view`、`left side view`、`front-left quarter view`
   - 垂直：`low-angle shot`、`eye-level shot`、`elevated shot`、`high-angle shot`

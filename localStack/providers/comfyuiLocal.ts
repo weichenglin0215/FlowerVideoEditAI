@@ -357,6 +357,11 @@ function buildImageGraph(request: ImageRequest, count: number, prefix: string) {
   } as Record<string, GraphNode>;
 }
 
+// Toonflow 畫布把連線的參考圖寫成 {{ref N}}（第 N 張參考圖），由供應商換成模型看得懂的稱呼。
+function replaceRefs(prompt: string, toName: (index: number) => string) {
+  return prompt.replace(/\{\{ref (\d+)\}\}/g, (_, n: string) => toName(Number(n)));
+}
+
 // 「跟第一張參考圖同尺寸」時沿用參考圖的潛空間；一次要多張就複製成批次。
 function repeatLatent(graph: Record<string, GraphNode>, source: [string, number], count: number): [string, number] {
   if (count <= 1) return source;
@@ -392,7 +397,8 @@ function buildQwenEditGraph(request: ImageRequest, images: string[], count: numb
     graph[`image${index + 1}`] = { class_type: "LoadImage", inputs: { image: name } };
     refs[`image${index + 1}`] = [`image${index + 1}`, 0];
   });
-  graph.text = { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["clip", 0], vae: ["vae", 0], prompt: request.prompt, ...refs } };
+  const prompt = replaceRefs(request.prompt, n => `圖${n}`);
+  graph.text = { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["clip", 0], vae: ["vae", 0], prompt, ...refs } };
   graph.negativeText = { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["clip", 0], vae: ["vae", 0], prompt: "", ...refs } };
   graph.positive = { class_type: "FluxKontextMultiReferenceLatentMethod", inputs: { conditioning: ["text", 0], reference_latents_method: "index_timestep_zero" } };
   graph.negative = { class_type: "FluxKontextMultiReferenceLatentMethod", inputs: { conditioning: ["negativeText", 0], reference_latents_method: "index_timestep_zero" } };
@@ -426,14 +432,17 @@ function buildFluxKleinGraph(request: ImageRequest, images: string[], count: num
     vae: { class_type: "VAELoader", inputs: { vae_name: files.vae } },
   };
   images.forEach((name, index) => { graph[`image${index}`] = { class_type: "LoadImage", inputs: { image: name } }; });
-  let prompt: string | [string, number] = request.prompt;
-  if (request.other?.upsample !== false) {
+  // 擴寫模型依「第幾張圖」理解參考圖；不擴寫時用 FLUX 3 原生的 <ref_image_0> 標記（從 0 起算）。
+  const upsample = request.other?.upsample !== false;
+  const userPrompt = replaceRefs(request.prompt, n => upsample ? `image ${n}` : `<ref_image_${n - 1}>`);
+  let prompt: string | [string, number] = userPrompt;
+  if (upsample) {
     const upsampleImages: Record<string, [string, number]> = {};
     images.forEach((_, index) => { upsampleImages[`images.image${index + 1}`] = [`image${index}`, 0]; });
     graph.upsamplerClip = { class_type: "CLIPLoader", inputs: { clip_name: files.upsampler, type: "flux3", device: "default" } };
     // 文字生圖時照系統提示的約定，在第一行告訴擴寫模型畫布比例。
     graph.upsample = { class_type: "TextGenerateV2", inputs: {
-      clip: ["upsamplerClip", 0], prompt: images.length ? request.prompt : `TARGET CANVAS: ${request.ratio ?? "16:9"}\n${request.prompt}`,
+      clip: ["upsamplerClip", 0], prompt: images.length ? userPrompt : `TARGET CANVAS: ${request.ratio ?? "16:9"}\n${userPrompt}`,
       ...upsampleImages, max_length: 3584, sampling_mode: "on",
       "sampling_mode.temperature": 1, "sampling_mode.top_k": 1, "sampling_mode.top_p": 0.95, "sampling_mode.min_p": 0,
       "sampling_mode.repetition_penalty": 1.05, "sampling_mode.presence_penalty": images.length ? 0 : 1.5, "sampling_mode.seed": 0,
@@ -578,7 +587,7 @@ async function runGraph(ctx: Context, comfyUrl: string, graph: Record<string, Gr
 export default {
   id: "comfyuiLocal",
   label: "本機 ComfyUI（圖片、H3 影片、音樂）",
-  version: "2.3.0",
+  version: "2.3.1",
   readme: "透過本機 ComfyUI 執行 Z-Image Turbo 產生圖片、Qwen-Image-Edit-2511 與 FLUX 3 Image Klein 依參考圖編輯或組合圖片（例如頭部加衣著、三視圖）、MiniMax-H3 產生有聲影片，以及 ACE-Step 1.5、MiniMax Music3 產生音樂。需要 ComfyUI 0.46 以上與對應的模型檔（見 localStack/readme.md）。生成前會請 Ollama 卸載語言模型以釋放顯存，完成後（佇列清空時）會請 ComfyUI 卸載模型。音樂的文字框寫曲風與配器，歌詞與長度在模型設定；選 MP3 輸出 MP3，其他格式一律輸出無損 FLAC。",
   rules: [
     { type: "input", field: "comfyUrl", title: "ComfyUI 位址", value: "http://127.0.0.1:8188" },
