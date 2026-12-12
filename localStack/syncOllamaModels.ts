@@ -5,7 +5,9 @@
 
 const toonflowUrl = "http://127.0.0.1:3000";
 const ollamaUrl = "http://127.0.0.1:11434";
-const defaultModel = "qwen3.8:27b";
+// 清單第一個是新對話的預設模型；各台電腦依顯存選的不同（24 GB 用 qwen3.8:27b，16 GB 用 gemma4:12b），
+// 所以保留原本排第一的模型，只有它已被刪除或清單是空的時，才用這個備用值。
+const fallbackDefault = "qwen3.8:27b";
 // Ollama 0.40 在 4090 上給 27B 模型的預設上下文；Toonflow 設得比實際大，長對話會被 Ollama 默默截斷。
 const maxContext = 65536;
 const headers = { "Content-Type": "application/json", "x-toonflow-workspace": "1", Origin: toonflowUrl };
@@ -44,6 +46,8 @@ for (const { name } of tags.sort((a, b) => a.name.localeCompare(b.name))) {
   if (capabilities.includes("thinking")) model.reasoningEfforts ??= { off: "none", low: "low", medium: "medium", high: "high" };
   models.push(model);
 }
+const currentDefault = provider.models[0]?.id;
+const defaultModel = models.some(model => model.id === currentDefault) ? currentDefault : fallbackDefault;
 models.sort((a, b) => Number(b.id === defaultModel) - Number(a.id === defaultModel));
 const removed = provider.models.filter((model: any) => !models.some(item => item.id === model.id)).map((model: any) => model.id);
 provider.models = models;
