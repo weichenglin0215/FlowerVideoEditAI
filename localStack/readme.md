@@ -18,6 +18,7 @@
 localStack/
   readme.md                         # 本文件
   start.ps1                         # 一鍵啟動 ComfyUI、配音服務、Toonflow
+  syncOllamaModels.ts               # 依 ollama list 重建 Toonflow 的 Ollama 模型清單
   providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 Z-Image 圖片、MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
   providers/qwenTtsLocal.ts         # Toonflow 媒體供應商：呼叫本機 Qwen3-TTS 配音服務
   tools/local3d.tool.js             # Toonflow Agent 工具：本機 ComfyUI 跑 TRELLIS.2，圖片轉 GLB 3D 模型
@@ -38,7 +39,7 @@ localStack/
 powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 ```
 
-它會開四個視窗（ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web），並打開 <http://localhost:5173>。關掉那些視窗就是關閉。配音服務只在裝過（第二節第 8 步）時才會啟動；不需要時加 `-NoTts`，不需要 ComfyUI 時加 `-NoComfy`。
+它會開四個視窗（ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web），依 Ollama 目前的模型同步 Toonflow 的模型清單，再打開 <http://localhost:5173>。關掉那些視窗就是關閉。配音服務只在裝過（第二節第 8 步）時才會啟動；不需要時加 `-NoTts`，不需要 ComfyUI 時加 `-NoComfy`。
 
 > 為什麼不用官方的 `bun run dev`？它用 `--filter` 依相依順序執行，web 相依 server，而 server 的 dev 永遠不會結束，所以 web 永遠不會啟動。`start.ps1` 把兩者分開啟動。
 
@@ -165,7 +166,21 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 | 最大輸出 | `16384` |
 | 推理檔位 | 關閉=`none`、低=`low`、中=`medium`、高=`high` |
 
-`ollama list` 裡支援工具呼叫的模型（Agent 需要）已全部加進這個供應商，在對話的模型選單可以切換；新下載的模型要自己在設定 → 語言模型 → `ollama` 底下新增模型 ID。可用 `curl http://127.0.0.1:11434/api/show -d '{"model":"名稱"}'` 看 `capabilities` 是否含 `tools`。
+模型清單不用手動維護：`start.ps1` 每次啟動時，會在打開網頁之前執行 `localStack\syncOllamaModels.ts`，依 Ollama 當下裝的模型重建清單，所以下載或刪除模型後，重新啟動就會更新。Ollama 沒在執行時會略過，沿用上次的清單。
+
+Toonflow 已經開著、不想重開時，也可以手動跑：
+
+```powershell
+bun localStack\syncOllamaModels.ts
+```
+
+同步規則：
+- 只收支援工具呼叫的模型。
+- 上下文最多 `65536`。
+- 已存在的模型保留原設定。
+- 沒有 `ollama` 供應商時，會用上表的值建立。
+
+**手動跑完要立刻重新整理所有開著的 Toonflow 頁面（F5）。** 頁面會把記憶體裡的整份設定存回 `data/settings.json`，單人模式沒有版本檢查，舊頁面會把新清單蓋回去。直接改 `data/settings.json` 也有同樣的問題。
 
 **之前一直接不上的主因**：介面寫「本地無鑑權服務可留空」，但金鑰留空時底層 SDK 會直接回 `No API key for provider: toonflow`。Ollama 不檢查金鑰，隨便填一個非空字串即可。
 

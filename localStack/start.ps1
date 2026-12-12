@@ -58,4 +58,18 @@ else { Start-Process -FilePath $bun -ArgumentList "run", "dev:web" -WorkingDirec
 # Web 通常比 Server 早好；Server 還沒起來時開網頁，Web 視窗會印 ECONNREFUSED 127.0.0.1:3000。所以兩個都等。
 Write-Host "等待 Toonflow Server 與 Web 啟動..."
 for ($i = 0; $i -lt 90 -and -not ((Test-Port 3000) -and (Test-Port 5173)); $i++) { Start-Sleep -Seconds 1 }
+
+# 每次啟動都依 Ollama 目前裝的模型重建 Toonflow 的模型清單，下載或刪除模型後不用手動改設定。
+# 在打開網頁之前做，才不會被頁面裡的舊設定蓋回去。Server 剛開埠時路由可能還沒載入，失敗就重試。
+if (Test-Port 11434) {
+  Write-Host "同步 Ollama 模型清單..."
+  for ($i = 0; $i -lt 10; $i++) {
+    & $bun (Join-Path $PSScriptRoot "syncOllamaModels.ts")
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 2
+  }
+  if ($LASTEXITCODE -ne 0) { Write-Warning "Ollama 模型清單同步失敗，Toonflow 會沿用上次的清單。" }
+}
+else { Write-Warning "Ollama 沒有在 11434 埠執行，略過模型清單同步。" }
+
 Start-Process "http://localhost:5173"
