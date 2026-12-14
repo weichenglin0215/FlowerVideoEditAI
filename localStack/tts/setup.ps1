@@ -10,6 +10,9 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $root = Join-Path $repo "data\localStack\qwenTts"
 $python = Join-Path $root "venv\Scripts\python.exe"
 $env:UV_LINK_MODE = "copy"
+# Python 本體也放在 $root 底下。uv 預設放 %APPDATA%，在 MSIX 打包的 App（例如 Claude 桌面版）裡執行時，
+# 檔案會被導向該 App 的私有資料夾，之後從一般視窗啟動配音服務就會出現「No Python at …」。
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $root "python"
 
 function Invoke-Checked([scriptblock]$command) {
   & $command

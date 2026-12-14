@@ -56,10 +56,12 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 2. 安裝相依套件並建置外掛（外掛會同步到 `data/`）：
 
    ```powershell
+   cd E:\FlowerVideoEditAIRoot\FlowerVideoEditAI
    bun install
    ```
 
    ```powershell
+   cd E:\FlowerVideoEditAIRoot\FlowerVideoEditAI
    bun run dev:plugins
    ```
 
@@ -86,8 +88,10 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 6. Agent 技能（字幕、H3 對白寫法、配音配樂、圖片與 3D）：
 
    ```powershell
-   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio, localStack\skills\localImage3d, localStack\skills\localModels data\skills\ -Recurse -Force
+   Copy-Item localStack\skills\localSubtitles, localStack\skills\localAudio, localStack\skills\localImage3d, localStack\skills\localModels, localStack\skills\localCanvas data\skills\ -Recurse -Force
    ```
+
+   `localCanvas`（本機畫布快速上手）是給小型語言模型的建節點、連線教學。`gemma4:12b` 常常不會自己讀技能，要在訊息開頭打 `/skill:localCanvas`。第二台電腦 2026-12-08 實測：照此下指令，一輪就建好劇本、圖片、影片三個節點、設定與連線（中途一次參數錯誤自行修正）；沒有測試讓它接著生成。
 
    複製後不用重啟，Toonflow 設定的技能清單會出現「本機對白與字幕」「本機配音與配樂」「本機圖片與 3D」「本機模型選擇」，預設啟用。
 
@@ -156,11 +160,28 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 | 專案資料夾 | `E:\FlowerVideoEditAIRoot\FlowerVideoEditAI` |
 | ComfyUI | `E:\ComfyUI_windows_portable_Video`，由 0.24.0 更新到 0.47.2，輸出到 `D:\ComfyUI_Output`；`start.ps1` 會自動選到。更新前的 Python 套件清單在該資料夾的 `update\preUpdate_20261204_pipFreeze.txt`，程式碼備份分支是 `backup_branch_2026-12-04_09_37_39` |
 | Z-Image | 用另一套 ComfyUI（`E:\ComfyUI_windows_portable`）已有的檔案，在 `_Video` 的 `models\diffusion_models` 與 `models\text_encoders` 各建一個硬連結，不另佔空間。原因：模型在子資料夾，且 `extra_model_paths.yaml` 的 `models/clip/` 那行尾端有空格，讀不到 `qwen_3_4b` |
-| MiniMax-H3、ACE-Step、Music3、TRELLIS.2、BiRefNet、Qwen-Image-Edit-2511、FLUX 3 Klein | **尚未下載**（共約 127 GB），影片、音樂、3D、參考圖編輯暫時不能用。16 GB 顯存跑 Qwen-Image-Edit int8（20.5 GB）會部分放在記憶體，速度未實測；FLUX 3 Klein 比較小，建議先裝它 |
+| MiniMax-H3 | 2026-12-07 已下載第二節第 4 步的五個檔（約 42 GB），放在 `_Video` 的 `models\` 對應子資料夾，大小與 HuggingFace 一致 |
+| ACE-Step、Music3、TRELLIS.2、BiRefNet | 2026-12-07 已下載第二節第 7、9 步的 12 個檔（約 36 GB），大小與 HuggingFace 一致。ACE-Step 在 HuggingFace 的 `split_files/` 底下，已移到 `models\` 的對應子資料夾 |
+| Qwen-Image-Edit-2511 | 2026-12-14 安裝：下載主模型（20.5 GB），文字編碼器、VAE、兩個 LoRA 從 `E:\ComfyUI_windows_portable` 建硬連結；五個檔的 SHA256 都與 HuggingFace 一致。直接呼叫供應商測試（1K、1:1，含載入模型）：改色並加一個茶杯 115 秒、多角度 LoRA 換視角 126 秒，結果正確。從 Toonflow 畫布送出尚未在這台測 |
+| FLUX 3 Klein | 2026-12-14 安裝：下載主模型（5.8 GB），三個附屬檔從 `E:\ComfyUI_windows_portable` 建硬連結；四個檔的 SHA256 都與 HuggingFace 一致。直接呼叫供應商測試（1K，含載入模型）：16:9 文字生圖 77 秒（招牌中文字正確）、1:1 拿一張參考圖換場景 76 秒。從 Toonflow 畫布送出尚未在這台測 |
+| Hugging Face 登入 | ComfyUI 內附的 `python_embeded\Scripts\hf.exe` 直接執行會失敗（裡面寫死打包時的 Python 路徑），要在前面加上 Python：`E:\ComfyUI_windows_portable_Video\python_embeded\python.exe E:\ComfyUI_windows_portable_Video\python_embeded\Scripts\hf.exe auth login`，下載時把 `auth login` 換成 `download …` |
 | 文字模型 | 以 `gemma4:12b` 為主（排在 `ollama` 供應商第一個，新瀏覽器預設選它）。電腦上既有的第三方 Qwen3.8 27B Q3 量化版與其他支援工具呼叫的模型也在清單裡，可在對話的模型選單切換；上下文 65536、最大輸出 16384 |
 | 字幕執行程式 | 預設下載來源失敗，改選 GitHub 來源後安裝成功 |
 
-實測：Z-Image 1K 首張 85 秒（含載入）、第二張 51 秒；Qwen3-TTS 預設音色第一次 31 秒；Qwen3.8 Q3 約有 26% 跑在 CPU，生成 2.3 token/秒（ComfyUI、配音服務、Toonflow 同時開著）到 4.4 token/秒（ComfyUI 與配音服務關掉）；同條件的 `gemma4:12b` 全在顯卡上，18.7 token/秒。`gemma4:12b` 直接呼叫 Ollama 測試：推理關閉時能正確呼叫工具寫出繁體中文的 `劇本.md`（11 秒）；推理「低」做一組字幕校正（同音錯字改正、雜訊段落刪除）結果正確（8 秒）。在 Toonflow Agent 裡的實際對話尚未測。MiniMax-H3 在這台的速度與可行性尚未實測。
+實測：Z-Image 1K 首張 85 秒（含載入）、第二張 51 秒；Qwen3-TTS 預設音色第一次 31 秒；Qwen3.8 Q3 約有 26% 跑在 CPU，生成 2.3 token/秒（ComfyUI、配音服務、Toonflow 同時開著）到 4.4 token/秒（ComfyUI 與配音服務關掉）；同條件的 `gemma4:12b` 全在顯卡上，18.7 token/秒。`gemma4:12b` 直接呼叫 Ollama 測試：推理關閉時能正確呼叫工具寫出繁體中文的 `劇本.md`（11 秒）；推理「低」做一組字幕校正（同音錯字改正、雜訊段落刪除）結果正確（8 秒）。在 Toonflow Agent 裡的實際對話尚未測。
+
+MiniMax-H3（2026-12-07，直接把 `workflows/minimaxH3TurboTextToVideo.json` 送到 ComfyUI，只開 ComfyUI）：文生影片 480p、4 秒、Turbo 8 步、含音訊，成功，從送出到完成 212 秒（含第一次載入模型），取樣每步約 14 秒（共 1 分 52 秒）；輸出 864×480、24 fps、107 幀、AAC 32 kHz 立體聲。ComfyUI 0.47.2 自動啟用 DynamicVRAM，16 GB 顯存、32 GB 記憶體（分頁檔 5 GB）沒有出現記憶體不足。768p、首幀模式、從 Toonflow 畫布送出尚未在這台測。
+
+音樂與 3D（2026-12-07，同樣直接把 `workflows/` 的 JSON 送到 ComfyUI；時間都含第一次載入模型）：
+
+| 測試 | 結果 |
+| --- | --- |
+| ACE-Step 1.5 Turbo，30 秒純音樂 | 49 秒完成；48 kHz 立體聲 FLAC，剛好 30 秒 |
+| MiniMax Music3，30 秒純音樂 | 101 秒完成；44.1 kHz 立體聲 FLAC，30 秒 |
+| Z-Image 1024×1024 澆水壺產品照（3D 的輸入圖） | 84 秒完成 |
+| TRELLIS.2 圖片轉 3D（含 BiRefNet 去背） | 223 秒完成；49998 面、3 張貼圖（顏色、金屬度／粗糙度、法線）、5.7 MB 的 GLB |
+
+測試輸出在 `D:\ComfyUI_Output\toonflow\installTest\`。從 Toonflow 畫布與 Agent 工具送出的音樂與 3D 尚未在這台測。
 
 ## 三、Toonflow 內的設定（已完成，存在 `data/settings.json`）
 
@@ -466,6 +487,7 @@ git push
 | Agent 寫 H3 提示詞沒用 `<d>` 格式 | 確認設定的技能清單裡「本機對白與字幕」有啟用；或在對話裡直接說「照 localSubtitles 技能寫」 |
 | 影片裡沒聽到台詞 | 提示詞的台詞沒用 `<d>[Chinese] …</d>`，或台詞太長；5 秒影片以一到兩句短句為宜 |
 | 配音失敗訊息含「無法連線到 Qwen3-TTS 服務」 | 配音服務沒開：重新執行 `start.ps1`；若從沒裝過，先執行 `localStack\tts\setup.ps1` |
+| 配音服務視窗一閃就關，直接執行顯示 `No Python at …` | 虛擬環境指向的 Python 不存在。`setup.ps1` 現在把 Python 裝在 `data\localStack\qwenTts\python\`；舊環境可在 `Toonflow-app` 資料夾執行 `$env:UV_PYTHON_INSTALL_DIR="$PWD\data\localStack\qwenTts\python"; uv python install 3.12.11`，再把 `data\localStack\qwenTts\venv\pyvenv.cfg` 的 `home` 改成那個資料夾（不用重新下載套件與模型）。第二台電腦 2026-12-08 照此修好，預設音色實測正常 |
 | 配音念出了括號裡的說明 | 文字框只放要念的字，語氣寫在「語氣指示」 |
 | 「複製聲音」不像 | 參考音訊換成 3–10 秒、只有一個人說話的乾淨片段，並填入逐字稿 |
 | 純音樂卻出現人聲 | 描述裡加上 `instrumental, no vocals`，歌詞欄保持空白 |
