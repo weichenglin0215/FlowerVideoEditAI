@@ -1,0 +1,2 @@
+# 批次檔一定要用 Windows 換行，cmd 才能正確讀含中文的內容。
+*.bat text eol=crlf

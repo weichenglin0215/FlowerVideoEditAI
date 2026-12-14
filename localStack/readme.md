@@ -45,6 +45,8 @@ powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 
 > 為什麼不用官方的 `bun run dev`？它用 `--filter` 依相依順序執行，web 相依 server，而 server 的 dev 永遠不會結束，所以 web 永遠不會啟動。`start.ps1` 把兩者分開啟動。
 
+**另一台電腦推了更新之後**：雙擊 `localStack\update.bat`。它會先 `git pull`，再把本機的供應商、工具與技能複製到 `data/`（會蓋掉 `data/` 裡的同名檔，要改請改 `localStack/` 的原始檔）。
+
 ## 二、首次安裝（已完成，重灌時參考）
 
 1. 安裝 Bun 1.4.5（版本要和 `package.json` 的 `packageManager` 一致）：
