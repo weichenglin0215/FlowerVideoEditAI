@@ -223,6 +223,14 @@ bun localStack\syncOllamaModels.ts
 
 上下文長度要和 Ollama 實際使用的一致：Ollama 0.40 在這台 4090 上預設給 `qwen3.8:27b` 65536（用 `ollama ps` 的 CONTEXT 欄可以看）。Toonflow 若以為上下文更大，長對話會被 Ollama 默默截斷。若想固定不受顯存影響，可以設定系統環境變數 `OLLAMA_CONTEXT_LENGTH=65536` 後重開 Ollama。
 
+**右側對話「失憶」**：有些打包好的模型在 Modelfile 裡寫死了較小的 `num_ctx`（`VladimirGav/gemma4-26b-16GB-VRAM-Uncensored` 是 8192），會蓋掉上面的環境變數。Toonflow 走的 `/v1` 介面無法改這個值，同步腳本也不讀它，Ollama 就默默丟掉對話歷史。用 `ollama show 模型名稱 --parameters` 檢查；用 `localStack\createHighNum_CTXModel.bat` 建立指定上下文長度的版本（沿用同一份權重），之後在對話框選它。兩個參數依序是 num_ctx 數量（`64k`、`128k` 或 `65536`）和模型名稱，直接雙擊則逐一詢問：
+
+```powershell
+.\localStack\createHighNum_CTXModel.bat 64k VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest
+```
+
+`:latest` 模型的新版本標籤是 `:64k`，其他標籤是 `原標籤-64k`。同步腳本最多只讓 Toonflow 使用 65536，所以超過 64k 的版本在右側對話框用不到多出來的部分；低於 64k 則可能又失憶。
+
 ### 影片模型：本機 ComfyUI（MiniMax-H3）
 
 設定 → 媒體模型 → 已安裝「本機 ComfyUI（圖片、H3 影片、音樂）」，影片有兩個模型：
