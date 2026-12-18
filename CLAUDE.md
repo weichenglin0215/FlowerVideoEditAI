@@ -63,6 +63,7 @@
 - 新功能放在 `localStack/`（provider、tool、skill、腳本），不要改上游程式碼。
 - 目前唯一修改的上游檔案是 `apps/server/src/utils/media/provider.ts`：加了 `workspaceName` 欄位，讓輸出分到各專案資料夾。合併上游時若衝突，保留這兩行。
 - 改了 `localStack/` 的 provider、tool 或 skill 後，要複製到 `data/` 對應位置才會生效，指令見 `localStack/readme.md`。
+- 合併上游後，在每台電腦執行一次 `bun install` 和 `bun run dev:plugins`（重建內建節點、工具並同步到 `data/`）。`dev` 不會自動重建，不做的話 `data/` 裡的內建外掛還是舊版，可能和新版介面對不上。合併前先把 `data/settings.json` 等備份起來，上游的資料格式有時不向下相容。
 
 ## 本機環境注意事項
 
