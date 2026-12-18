@@ -72,7 +72,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo 1/2 建立 %TARGET% ，num_ctx=%NUM_CTX% ...
+echo 建立 %TARGET% ，num_ctx=%NUM_CTX% ...
 > "%MODELFILE%" echo FROM %BASE%
 >> "%MODELFILE%" echo PARAMETER num_ctx %NUM_CTX%
 ollama create %TARGET% -f "%MODELFILE%"
@@ -86,20 +86,7 @@ if errorlevel 1 (
 del "%MODELFILE%"
 
 echo.
-echo 2/2 更新 Toonflow 的模型清單...
-curl.exe -s -o nul -m 5 http://127.0.0.1:3000
-if errorlevel 1 (
-  echo Toonflow 沒有在執行。下次用 start.ps1 啟動時會自動加入清單。
-) else (
-  bun "%~dp0syncOllamaModels.ts"
-  if errorlevel 1 (
-    echo [注意] 模型已建好，但沒有寫進 Toonflow。重新啟動 Toonflow 就會加入。
-  )
-)
-
-echo.
-echo 完成。在 Toonflow 右側對話框選擇 %TARGET%
-if %NUM_CTX% GTR 65536 echo [注意] Toonflow 最多只使用 65536，超過的部分在右側對話框用不到，模型還會比較慢。
-if %NUM_CTX% LSS 65536 echo [注意] Toonflow 仍當作有 65536 可用，對話變長後可能又會「失憶」。
+echo 完成。接著到 Toonflow：設定 - 語言模型 - ollama 供應商，新增模型 %TARGET% ，
+echo 上下文長度請填 %NUM_CTX% ，不要填得比它大，否則 Ollama 會默默丟掉舊對話而「失憶」。
 echo.
 pause

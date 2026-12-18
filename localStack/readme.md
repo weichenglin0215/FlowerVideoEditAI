@@ -18,7 +18,6 @@
 localStack/
   readme.md                         # 本文件
   start.ps1                         # 一鍵啟動 ComfyUI、配音服務、Toonflow
-  syncOllamaModels.ts               # 依 ollama list 重建 Toonflow 的 Ollama 模型清單
   modelExtensionFaq.md              # 新增模型、LoRA、參考圖、自訂工作流的問答
   aiSeriesTutorial.md               # 練習教學：照內建 AI 漫劇 SOP 用本機模型做第一集
   providers/comfyuiLocal.ts         # Toonflow 媒體供應商：本機 ComfyUI 跑 Z-Image、Qwen-Image-Edit、FLUX 3 Klein 圖片、MiniMax-H3 影片、ACE-Step 與 MiniMax Music3 音樂
@@ -41,7 +40,7 @@ localStack/
 powershell -ExecutionPolicy Bypass -File localStack\start.ps1
 ```
 
-它會開四個視窗（ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web），依 Ollama 目前的模型同步 Toonflow 的模型清單，再打開 <http://localhost:5173>。關掉那些視窗就是關閉。配音服務只在裝過（第二節第 8 步）時才會啟動；不需要時加 `-NoTts`，不需要 ComfyUI 時加 `-NoComfy`。
+它會開四個視窗（ComfyUI、Qwen3-TTS 配音服務、Toonflow Server、Toonflow Web），再打開 <http://localhost:5173>。關掉那些視窗就是關閉。配音服務只在裝過（第二節第 8 步）時才會啟動；不需要時加 `-NoTts`，不需要 ComfyUI 時加 `-NoComfy`。
 
 > 為什麼不用官方的 `bun run dev`？它用 `--filter` 依相依順序執行，web 相依 server，而 server 的 dev 永遠不會結束，所以 web 永遠不會啟動。`start.ps1` 把兩者分開啟動。
 
@@ -202,34 +201,19 @@ MiniMax-H3（2026-12-07，直接把 `workflows/minimaxH3TurboTextToVideo.json` �
 | 最大輸出 | `16384` |
 | 推理檔位 | 關閉=`none`、低=`low`、中=`medium`、高=`high` |
 
-模型清單不用手動維護：`start.ps1` 每次啟動時，會在打開網頁之前執行 `localStack\syncOllamaModels.ts`，依 Ollama 當下裝的模型重建清單，所以下載或刪除模型後，重新啟動就會更新。Ollama 沒在執行時會略過，沿用上次的清單。
-
-Toonflow 已經開著、不想重開時，也可以手動跑：
-
-```powershell
-bun localStack\syncOllamaModels.ts
-```
-
-同步規則：
-- 只收支援工具呼叫的模型。
-- 上下文最多 `65536`。
-- 已存在的模型保留原設定。
-- 排第一的模型（新對話的預設）維持不變，所以兩台電腦可以各自用不同的預設模型；只有它被刪掉時，才改用 `qwen3.8:27b`。
-- 沒有 `ollama` 供應商時，會用上表的值建立。
-
-**手動跑完要立刻重新整理所有開著的 Toonflow 頁面（F5）。** 頁面會把記憶體裡的整份設定存回 `data/settings.json`，單人模式沒有版本檢查，舊頁面會把新清單蓋回去。直接改 `data/settings.json` 也有同樣的問題。
+模型清單在 Toonflow 的設定頁手動維護：新下載的 Ollama 模型，到設定 → 語言模型 → `ollama` 供應商的模型清單新增一筆，模型 ID 要和 `ollama list` 顯示的名稱一字不差，上下文長度與最大輸出照上表填；不用的模型也在這裡刪除。清單排第一的模型是新對話的預設。
 
 **之前一直接不上的主因**：介面寫「本地無鑑權服務可留空」，但金鑰留空時底層 SDK 會直接回 `No API key for provider: toonflow`。Ollama 不檢查金鑰，隨便填一個非空字串即可。
 
 上下文長度要和 Ollama 實際使用的一致：Ollama 0.40 在這台 4090 上預設給 `qwen3.8:27b` 65536（用 `ollama ps` 的 CONTEXT 欄可以看）。Toonflow 若以為上下文更大，長對話會被 Ollama 默默截斷。若想固定不受顯存影響，可以設定系統環境變數 `OLLAMA_CONTEXT_LENGTH=65536` 後重開 Ollama。
 
-**右側對話「失憶」**：有些打包好的模型在 Modelfile 裡寫死了較小的 `num_ctx`（`VladimirGav/gemma4-26b-16GB-VRAM-Uncensored` 是 8192），會蓋掉上面的環境變數。Toonflow 走的 `/v1` 介面無法改這個值，同步腳本也不讀它，Ollama 就默默丟掉對話歷史。用 `ollama show 模型名稱 --parameters` 檢查；用 `localStack\createHighNum_CTXModel.bat` 建立指定上下文長度的版本（沿用同一份權重），之後在對話框選它。兩個參數依序是 num_ctx 數量（`64k`、`128k` 或 `65536`）和模型名稱，直接雙擊則逐一詢問：
+**右側對話「失憶」**：有些打包好的模型在 Modelfile 裡寫死了較小的 `num_ctx`（`VladimirGav/gemma4-26b-16GB-VRAM-Uncensored` 是 8192），會蓋掉上面的環境變數。Toonflow 走的 `/v1` 介面無法改這個值，Ollama 就默默丟掉對話歷史。用 `ollama show 模型名稱 --parameters` 檢查；用 `localStack\createHighNum_CTXModel.bat` 建立指定上下文長度的版本（沿用同一份權重），之後在對話框選它。兩個參數依序是 num_ctx 數量（`64k`、`128k` 或 `65536`）和模型名稱，直接雙擊則逐一詢問：
 
 ```powershell
 .\localStack\createHighNum_CTXModel.bat 64k VladimirGav/gemma4-26b-16GB-VRAM-Uncensored:latest
 ```
 
-`:latest` 模型的新版本標籤是 `:64k`，其他標籤是 `原標籤-64k`。同步腳本最多只讓 Toonflow 使用 65536，所以超過 64k 的版本在右側對話框用不到多出來的部分；低於 64k 則可能又失憶。
+`:latest` 模型的新版本標籤是 `:64k`，其他標籤是 `原標籤-64k`。在 Toonflow 設定裡新增這個版本時，上下文長度填跟 num_ctx 一樣的值，不要填得比它大，否則 Toonflow 以為還有空間，Ollama 卻已經丟掉舊對話。
 
 ### 影片模型：本機 ComfyUI（MiniMax-H3）
 

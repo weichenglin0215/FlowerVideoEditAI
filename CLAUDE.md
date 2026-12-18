@@ -25,7 +25,7 @@
 4. **安裝執行環境（只要改程式、不跑 Toonflow 可以跳過）**：
    - 照 `localStack/readme.md` 的「二、首次安裝」做：Ollama 模型、ComfyUI 模型、Qwen3-TTS。
    - 照「三、Toonflow 內的設定」做：把 provider、tool、skill 複製到 `data/`。
-   - 用 `localStack\start.ps1` 啟動時，會自動把那台電腦 Ollama 裡的模型同步進 Toonflow，不用手動設定。
+   - Ollama 模型清單在 Toonflow 設定 → 語言模型自行新增，每台電腦各自設定（不會自動同步）。
    - `data/` 和模型檔不會跟著 GitHub 同步，每台電腦要各自準備。
 5. **每次開始工作前**先拉取另一台電腦推上去的修改：`git pull --ff-only origin main`。
 6. 改完要同步時，跟 Claude 說「提交並推送」即可。Claude 會依本檔的規則檢查信箱、不推標籤、不提交自動產生的檔案。
@@ -67,7 +67,7 @@
 ## 本機環境注意事項
 
 - Windows PowerShell 5.1 執行含中文的 `.ps1` 時，檔案要存成 UTF-8 with BOM。
-- Toonflow 執行中時不要直接改 `data/settings.json`：開著的頁面會把整份舊設定存回去（單人模式沒有版本檢查）。改用 `PUT /api/settings/save`（標頭要有 `x-toonflow-workspace: 1` 和 `Origin: http://127.0.0.1:3000`，可參考 `localStack/syncOllamaModels.ts`），寫完請使用者重新整理所有 Toonflow 頁面。
+- Toonflow 執行中時不要直接改 `data/settings.json`：開著的頁面會把整份舊設定存回去（單人模式沒有版本檢查）。改用 `PUT /api/settings/save`（標頭要有 `x-toonflow-workspace: 1` 和 `Origin: http://127.0.0.1:3000`），寫完請使用者重新整理所有 Toonflow 頁面。
 - Toonflow provider 的 `models`、`rules` 必須是純 JSON 字面量，不能用展開、`.map` 或共用常數。
 - provider 在沙箱裡執行，不能 `import`，也沒有 `FormData`、`crypto`、`process`。
 - 本機語言模型的 API Key 不能留空，填任意非空字串。
